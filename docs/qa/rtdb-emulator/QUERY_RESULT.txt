@@ -1,0 +1,13 @@
+rules compile/load HTTP 200
+indexed startAt includes equal cutoff and excludes predecessor PASS
+strict cursor includes all tied records PASS
+60s overlap recovers earlier in-window records PASS
+category index uses identical boundary semantics PASS
+owner timestamps within near past/future tolerance accepted PASS
+extreme past and future timestamp writes rejected PASS
+rapid distinct owner writes resolve all server timestamps PASS [200, 200, 200, 200, 200, 200, 200]
+fresh overlap read includes all expected current records and tombstones PASS
+SSE initial and live delta PASS
+SSE reconnect snapshot includes offline change PASS
+8/8 mandatory query cases passed
+2/2 optional SSE cases executed/pass; 0 not confirmed
