@@ -1,0 +1,15 @@
+rules compile/load HTTP 200
+two clients same revision and ETag PASS
+concurrent CAS exactly one winner PASS [200, 412]
+winner proof readback PASS
+stale ETag rejects otherwise valid next revision PASS 412
+serverTimestamp resolved monotonic PASS 208
+fresh retry accepted explicitly PASS 200
+tombstone CAS accepted PASS 200
+stale edit after tombstone rejected PASS 412
+fresh ETag cannot resurrect tombstone PASS 401
+duplicate reservation exactly one wins PASS [412, 200]
+fresh ETag cannot overwrite reservation PASS 401
+lost task reply reconciled by readback PASS
+lost receipt reply and duplicate reconciled PASS [412, 401]
+13/13 targeted CAS cases passed
