@@ -8,16 +8,28 @@ export function cleanDraft(d) {
 }
 function validDue(s){if(!s)return true;if(!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const d=new Date(s+'T00:00:00Z');return !isNaN(d)&&d.toISOString().slice(0,10)===s;}
 export const blankState=()=>({records:{},pending:{},cursor:0});
+// Never silently replace corrupt persisted data with an empty account.
+export function checkedState(value){if(value===undefined)return blankState();if(!value||typeof value!=='object'||!value.records||typeof value.records!=='object'||Array.isArray(value.records)||!value.pending||typeof value.pending!=='object'||Array.isArray(value.pending)||!Number.isFinite(value.cursor)||value.cursor<0)throw Error('保存データの形式が不正です。上書きは行いません。');return value;}
 export function activeTasks(state){
  const merged={...state.records};for(const [id,op] of Object.entries(state.pending))if(op.state==='pending')merged[id]={...op.draft,id,rev:op.baseRev,deleted:op.deleted,_pending:true};
  return Object.values(merged).filter(t=>!t.deleted).sort((a,b)=>a.priority.localeCompare(b.priority)||(a.due||'9999').localeCompare(b.due||'9999')||a.title.localeCompare(b.title));
 }
-export function stage(state,id,draft,deleted=false,expectedRev=0) {
- if(state.pending[id])throw Error('このタスクには送信待ちまたは競合が存在します。');
+export function stage(state,id,draft,deleted=false,expectedRev=0,expectedPendingOpId=null) {
+ const prior=state.pending[id];
+ if(prior){
+  // Operations from older clients lack attempted=false and are conservatively immutable.
+  if(!expectedPendingOpId||prior.opId!==expectedPendingOpId||prior.state!=='pending'||prior.attempted!==false||prior.deleted||prior.baseRev!==expectedRev)throw Error('送信済みの可能性がある変更または競合です。同期完了後に編集してください。');
+  const nextDraft=cleanDraft(draft);
+  if(deleted&&prior.baseRev===0&&!state.records[id]){delete state.pending[id];return null;}
+  const replacement={...prior,opId:uid(),draft:nextDraft,deleted:!!deleted};state.pending[id]=replacement;return replacement;
+ }
+ if(expectedPendingOpId)throw Error('表示中の未送信変更が更新されました。再度開いてください。');
  const old=state.records[id]; if((old?.rev??0)!==expectedRev||old?.deleted)throw Error('他の画面で更新されました。再度開いてください。');
- const op={id,opId:uid(),baseRev:expectedRev,draft:cleanDraft(draft),deleted:!!deleted,state:'pending'};
+ const op={id,opId:uid(),baseRev:expectedRev,draft:cleanDraft(draft),deleted:!!deleted,state:'pending',attempted:false};
  state.pending[id]=op;return op;
 }
+// Claim before any network operation so another tab cannot compact an in-flight draft.
+export function claimPending(state,id,opId){const op=state.pending[id];if(!op||op.state!=='pending'||op.opId!==opId)return null;op.attempted=true;return {...op,draft:{...op.draft}};}
 export function compareAndSet(current,op,time) {
  if(current?.lastOp===op.opId)return current;
  if((current?.rev??0)!==op.baseRev||current?.deleted)return undefined;
@@ -25,7 +37,7 @@ export function compareAndSet(current,op,time) {
 }
 export function mergeRecord(state,t,advance=false){
  if(!t||!Number.isSafeInteger(t.rev)||t.rev<1||!Number.isFinite(t.updatedAt)||typeof t.id!=='string')return;
- const known=state.records[t.id];if(!known||t.rev>=known.rev)state.records[t.id]=t;
+ const known=state.records[t.id];if(!known||t.rev>known.rev){state.records[t.id]=t;}else if(t.rev===known.rev&&t.lastOp===known.lastOp){state.records[t.id]={...known,...t};}
  if(state.pending[t.id]?.opId===t.lastOp)delete state.pending[t.id];
  if(advance)state.cursor=Math.max(state.cursor,t.updatedAt);
 }

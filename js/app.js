@@ -16,15 +16,16 @@ function clearSession(){
  for(const id of ['title','notes','category','tags','due'])$(id).value='';
 }
 async function enter(which){
- clearSession();const g=session;mode=which;store=new Store(which==='demo'?'demo-local':'owner:'+ownerUid);
+ clearSession();if(which==='cloud'&&!cloudModule?.isAllowedOwner(api?.auth?.currentUser,ownerUid)){gate('本人認証を確認してください。');return;}const g=session;mode=which;store=new Store(which==='demo'?'demo-local':'owner:'+ownerUid);
+ const currentStore=store;
  try{
- if(which==='demo')await store.mutate(s=>{if(!Object.keys(s.records).length){for(const [title,status,priority,category] of [['週の計画を立てる','Backlog','P2','個人'],['授業資料を確認','To Do','P1','大学'],['試作の仕様を整理','Doing','P2','開発'],['確認結果を待つ','Waiting','P3','大学'],['サンプルタスク','Done','P3','個人']]){const id=uid();const op=stage(s,id,{title,status,priority,category},false,0);mergeRecord(s,compareAndSet(null,op,Date.now()));}}});
+ if(which==='demo')await currentStore.mutate(s=>{if(!Object.keys(s.records).length){for(const [title,status,priority,category] of [['週の計画を立てる','Backlog','P2','個人'],['授業資料を確認','To Do','P1','大学'],['試作の仕様を整理','Doing','P2','開発'],['確認結果を待つ','Waiting','P3','大学'],['サンプルタスク','Done','P3','個人']]){const id=uid();const op=stage(s,id,{title,status,priority,category},false,0);mergeRecord(s,compareAndSet(null,op,Date.now()));}}});
  if(g!==session)return;
- state=await store.read();if(g!==session)return;
- store.subscribe(()=>{if(g===session){refresh();sync?.flush();}});
+ state=await currentStore.read();if(g!==session)return;
+ currentStore.subscribe(()=>{if(g===session){refresh();sync?.flush();}});
  $('workspace').hidden=false;$('gate').hidden=true;$('logout').hidden=false;$('mode').textContent=which==='demo'?'LOCAL DEMO · 端末内のみ':'PRIVATE WORKSPACE · 本人専用';
  notify(which==='demo'?'デモデータです。クラウドへの送信はありません。':'');
- if(which==='cloud'){sync=new cloudModule.Sync(api,store,refresh,status);sync.refresh();}else status('端末内デモ / 同期なし');
+ if(which==='cloud'){sync=new cloudModule.Sync(api,currentStore,refresh,status);sync.refresh();}else status('端末内デモ / 同期なし');
  render();
  }catch(e){if(g===session){clearSession();gate('ローカル保存を利用できません: '+e.message);status('保存不可');}}
 }
@@ -49,16 +50,16 @@ function render(){
 }
 function openEditor(id=null){
  if(!store)return;const t=id?activeTasks(state).find(t=>t.id===id):null;if(id&&!t)return;
- if(t?._pending||state.pending[id]){notify('送信待ちまたは競合中のタスクです。同期後に編集できます。');return;}
- editing={id:id??uid(),baseRev:t?.rev??0,existing:!!t};$('dialogTitle').textContent=t?'タスク編集':'タスク追加';$('formError').textContent='';$('deleteTask').hidden=!t;
+ const pending=state.pending[id];if(pending&&(pending.state!=='pending'||pending.attempted!==false)){notify('送信済みの可能性があるタスクまたは競合中です。同期後に編集できます。');return;}
+ editing={id:id??uid(),baseRev:t?.rev??0,pendingOpId:pending?.opId??null,existing:!!t};$('dialogTitle').textContent=t?'タスク編集':'タスク追加';$('formError').textContent='';$('deleteTask').hidden=!t;
  for(const [key,input] of [['title','title'],['notes','notes'],['status','taskStatus'],['priority','priority'],['due','due'],['category','category'],['tags','tags']])$(input).value=t?.[key]??({status:'Backlog',priority:'P2',category:$('categoryFilter').value||'未分類'}[key]??'');
  $('taskDialog').showModal();$('title').focus();
 }
 function draft(){return {title:$('title').value,notes:$('notes').value,status:$('taskStatus').value,priority:$('priority').value,due:$('due').value,category:$('category').value,tags:$('tags').value};}
 async function save(deleted=false){
- if(!editing||!store)return;const g=session,item={...editing},currentStore=store,currentMode=mode;const data=deleted?state.records[item.id]:draft();if(!data)return;
+ if(!editing||!store)return;const g=session,item={...editing},currentStore=store,currentMode=mode;const data=deleted?(state.records[item.id]??activeTasks(state).find(t=>t.id===item.id)):draft();if(!data)return;
  $('saveTask').disabled=true;$('deleteTask').disabled=true;
- try{await currentStore.mutate(s=>{const op=stage(s,item.id,data,deleted,item.baseRev);if(currentMode==='demo')mergeRecord(s,compareAndSet(s.records[item.id],op,Date.now()));});if(g!==session)return;$('taskDialog').close();editing=null;await refresh();sync?.flush();}
+ try{await currentStore.mutate(s=>{const op=stage(s,item.id,data,deleted,item.baseRev,item.pendingOpId);if(currentMode==='demo'&&op)mergeRecord(s,compareAndSet(s.records[item.id],op,Date.now()));});if(g!==session)return;$('taskDialog').close();editing=null;await refresh();sync?.flush();}
  catch(e){if(g===session)$('formError').textContent=e.message;}
  finally{$('saveTask').disabled=false;$('deleteTask').disabled=false;}
 }
@@ -70,7 +71,7 @@ $('newTask').onclick=()=>openEditor();$('closeDialog').onclick=()=>$('taskDialog
 $('demo').onclick=()=>enter('demo');
 $('logout').onclick=async()=>{if(mode==='demo'){clearSession();status('デモ終了');gate(configured?'Googleでログインするか端末内デモを開いてください。':'未接続：独立Firebaseプロジェクトの設定と本人UIDが必要です。');return;}try{const g=session,currentStore=store;const latest=await currentStore.read();if(g!==session)return;if(Object.keys(latest.pending).length){notify('未送信または競合中のデータがあります。解消してからログアウトしてください。');return;}sync?.stop();await api.logout();clearSession();status('ログアウト済み');}catch(e){notify('ログアウトエラー: '+e.message);}};
 const configured=['apiKey','authDomain','databaseURL','projectId','appId'].every(k=>typeof firebaseConfig[k]==='string'&&firebaseConfig[k]);
-const isOwner=user=>!!ownerUid&&!!user&&user.uid===ownerUid&&user.emailVerified&&user.providerData.some(p=>p.providerId==='google.com');
+const isOwner=user=>cloudModule?.isAllowedOwner(user,ownerUid)===true;
 (async()=>{
  if(!configured){gate('未接続：独立Firebaseプロジェクトの設定と本人UIDが必要です。');status('未設定');return;}
  try{cloudModule=await import('./firebase.js');api=await cloudModule.connectFirebase(firebaseConfig,ownerUid);$('login').disabled=false;gate(ownerUid?'本人のGoogleアカウントでログインしてください。':'初期設定モード：GoogleログインでUIDを確認します。データベースには接続しません。');status('ログイン待ち');
@@ -83,7 +84,7 @@ const isOwner=user=>!!ownerUid&&!!user&&user.uid===ownerUid&&user.emailVerified&
  $('login').onclick=async()=>{try{$('login').disabled=true;const result=await api.login();if(isOwner(result.user)&&mode!=='cloud'&&mode!=='demo')enter('cloud');}catch(e){gate('ログインできません: '+(e.code??e.message)+'。Safariのポップアップ許可も確認してください。');}finally{$('login').disabled=false;}};
  }catch(e){gate('認証機能を初期化できません: '+e.message);status('未接続');}
 })();
-document.addEventListener('visibilitychange',()=>{if(document.hidden)sync?.stop();else sync?.refresh();});
-window.addEventListener('pagehide',()=>sync?.stop());window.addEventListener('pageshow',()=>{if(!document.hidden)sync?.refresh();});
-window.addEventListener('offline',()=>sync?.stop());window.addEventListener('online',()=>{if(!document.hidden)sync?.refresh();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)sync?.stop();else {refresh();sync?.refresh();}});
+window.addEventListener('pagehide',()=>sync?.stop());window.addEventListener('pageshow',()=>{if(!document.hidden){refresh();sync?.refresh();}});
+window.addEventListener('offline',()=>sync?.stop());window.addEventListener('online',()=>{if(!document.hidden){refresh();sync?.refresh();}});
 if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js',{scope:'./'}).catch(()=>{});
