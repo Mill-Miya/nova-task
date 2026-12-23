@@ -1,0 +1,5 @@
+native IndexedDB profile survives full graceful persistent Chromium close and relaunch PASS
+actual browser SDK restart reconnect preserves stale draft conflict and flushes independent pending PASS
+simulated QuotaExceededError and actual native transaction abort both preserve original records and pending PASS
+Browser profile persistence QA 3/3 passed
+rules compile/load HTTP 200
