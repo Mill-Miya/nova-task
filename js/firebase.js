@@ -15,8 +15,24 @@ export async function connectFirebase(config,ownerUid,options={}){
  api.remoteOwner=async user=>{
   if(!sentinel)return isAllowedOwner(user,ownerUid);
   if(!db||!navigator.onLine||!isGoogleUser(user)||auth.currentUser?.uid!==user.uid)throw Error('本人認証または通信状態を確認できません。');
-  goOnline(db);await new Promise((resolve,reject)=>{let off=()=>{},done=false;const finish=e=>{if(done)return;done=true;clearTimeout(timer);off();e?reject(e):resolve();};const timer=setTimeout(()=>finish(Error('本人認証の接続待ちがタイムアウトしました。')),12000);off=onValue(ref(db,'.info/connected'),snap=>{if(snap.val()===true)finish();},finish);if(done)off();});
-  if(auth.currentUser?.uid!==user.uid)throw Error('認証が変わりました。');let timer;let value;try{value=await Promise.race([get(ref(db,'users/'+user.uid+'/access')),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('本人アクセス権確認がタイムアウトしました。')),12000);})]);}finally{clearTimeout(timer);}if(auth.currentUser?.uid!==user.uid||!navigator.onLine)throw Error('認証または接続が変わりました。');const connected=await get(ref(db,'.info/connected'));if(connected.val()!==true||auth.currentUser?.uid!==user.uid)throw Error('本人確認中に接続が切れました。');const allowed=value.val()===true;api.passSchema=false;if(allowed){try{const schema=await get(ref(db,'users/'+user.uid+'/schemaVersion'));if(auth.currentUser?.uid===user.uid&&navigator.onLine)api.passSchema=schema.val()===3;}catch{/* old v2 rule has no capability marker: preview only */}}return allowed;
+  // /.info/connected is client-local metadata. Keep its listener alive throughout
+  // verification; get() targets serverSyncTree_ and may send an invalid server path.
+  let connected=false,everConnected=false,interrupted=false,watchError=null,off=()=>{};
+  const bounded=async(pending,message)=>{let timer;try{return await Promise.race([pending,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(message)),12000);})]);}finally{clearTimeout(timer);}};
+  const check=()=>{if(watchError)throw watchError;if(!connected||interrupted||auth.currentUser?.uid!==user.uid||!navigator.onLine)throw Error('本人確認中に認証または接続が変わりました。');};
+  try{
+   goOnline(db);
+   await bounded(new Promise((resolve,reject)=>{off=onValue(ref(db,'.info/connected'),snap=>{connected=snap.val()===true;if(connected){everConnected=true;resolve();}else if(everConnected)interrupted=true;},error=>{watchError=error;interrupted=true;reject(error);});}),'本人認証の接続待ちがタイムアウトしました。');
+   check();
+   const value=await bounded(get(ref(db,'users/'+user.uid+'/access')),'本人アクセス権確認がタイムアウトしました。');
+   check();
+   const allowed=value.val()===true;api.passSchema=false;
+   if(allowed){
+    let schema;try{schema=await bounded(get(ref(db,'users/'+user.uid+'/schemaVersion')),'スキーマ確認がタイムアウトしました。');}catch{/* unavailable capability remains preview only */}
+    check();api.passSchema=schema?.val()===3;
+   }
+   return allowed;
+  }finally{off();}
  };
  api.verifyOwner=async(user,Store)=>{
   if(!sentinel)return isAllowedOwner(user,ownerUid);if(api.ownerUid===user?.uid)api.clearOwner();if(!isGoogleUser(user)||auth.currentUser?.uid!==user.uid)return false;
