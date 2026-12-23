@@ -1,0 +1,16 @@
+(node:56) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of <isolated-test-directory>/firebase.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to <isolated-test-directory>/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+FAIL Error: connected timeout
+    at Timeout._onTimeout (<isolated-test-directory>/sdk-pass-tests.mjs:21:119)
+    at listOnTimeout (node:internal/timers:685:17)
+    at process.processTimers (node:internal/timers:618:7)
+rules compile/load HTTP 200
+Traceback (most recent call last):
+  File "<isolated-test-directory>/run-sdk-pass.py", line 5, in <module>
+    exec(compile(s,'run-sdk.py','exec'))
+  File "run-sdk.py", line 40, in <module>
+  File "<python-runtime>/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['node', 'sdk-pass-tests.mjs']' returned non-zero exit status 1.

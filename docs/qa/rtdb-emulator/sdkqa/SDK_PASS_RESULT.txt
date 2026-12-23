@@ -1,0 +1,18 @@
+(node:53) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of <isolated-test-directory>/firebase.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to <isolated-test-directory>/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+real SDK initial callbacks / equal timestamp / task and category cursors PASS 
+real Sync transaction / exact pending acknowledgement / cross-client delta PASS local-emulator ms=98
+offline pending retained across Store close/reopen (fake-indexeddb process only) PASS 
+resume catches missed delta, keeps stale draft as conflict and flushes independent pending create PASS 
+two logical clients at same base revision: exactly one commit and loser conflict PASS 
+actual SDK category transaction/delta/ack independent of task cursor PASS 
+SDK actual offline/online transport, real delta tombstone, owner gate recheck PASS 
+actual SDK concurrent same PASS, selected subsets, 2 unique tasks and immutable receipts PASS 
+actual SDK task commit then intentionally lost reply, unknown+queued, Sync reconnect reconciles without duplicate PASS 
+real emulator revoked access stops Sync and preserves unsubmitted draft (mock auth) PASS 
+metrics synthetic run A {"starts":6,"stops":6,"reconnects":1,"ownerChecks":7,"ownerCheckMs":463,"initialSnapshots":10,"initialRecords":21,"deltaEvents":8,"estimatedReceivedBytes":16207,"transactions":9,"transactionMs":199,"transactionMaxMs":50,"acks":1,"conflicts":2,"writeErrors":0,"passBatches":2,"passErrors":0,"pendingTasks":2,"pendingCategories":0,"pendingPass":0,"active":false,"visible":true,"connected":false,"ready":false,"observedMs":2643}
+metrics synthetic run B {"starts":3,"stops":2,"reconnects":0,"ownerChecks":3,"ownerCheckMs":292,"initialSnapshots":6,"initialRecords":11,"deltaEvents":10,"estimatedReceivedBytes":13597,"transactions":10,"transactionMs":393,"transactionMaxMs":90,"acks":5,"conflicts":0,"writeErrors":0,"passBatches":1,"passErrors":0,"pendingTasks":0,"pendingCategories":0,"pendingPass":0,"active":true,"visible":true,"connected":true,"ready":true,"observedMs":2642}
+SDK QA 10/10 passed
+rules compile/load HTTP 200
