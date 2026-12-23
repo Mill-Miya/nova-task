@@ -1,0 +1,5 @@
+PASS viewport/focus/long-label 1365 768
+PASS viewport/focus/long-label 390 844
+PASS viewport/focus/long-label 320 720
+PASS actual Chrome SW controlled offline reload and local IDB persistence (demo only)
+PASS failed mixed shell rejected, old cache retained, verified update waits then activates, local IDB retained
