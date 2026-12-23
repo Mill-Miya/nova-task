@@ -1,0 +1,8 @@
+{"retained":100,"deltaTasks":100,"deltaCategories":1,"variant":"baseline","sampledWallMs":614,"storeMutations":101,"changedCallbacks":101,"deltaEvents":101,"estimatedReceivedJSONBytes":38360}
+{"retained":100,"deltaTasks":100,"deltaCategories":1,"variant":"candidate","sampledWallMs":311,"storeMutations":2,"changedCallbacks":2,"deltaEvents":101,"estimatedReceivedJSONBytes":38360}
+real local browser burst final equivalence 100 records PASS
+{"retained":1000,"deltaTasks":100,"deltaCategories":1,"variant":"baseline","sampledWallMs":1140,"storeMutations":101,"changedCallbacks":101,"deltaEvents":101,"estimatedReceivedJSONBytes":38360}
+{"retained":1000,"deltaTasks":100,"deltaCategories":1,"variant":"candidate","sampledWallMs":599,"storeMutations":2,"changedCallbacks":2,"deltaEvents":101,"estimatedReceivedJSONBytes":38360}
+real local browser burst final equivalence 1000 records PASS
+Browser burst QA 2/2 passed
+rules compile/load HTTP 200

@@ -1,0 +1,7 @@
+actual Chromium shared-origin IDB transaction lock, exactly one pending op, separate-context isolation PASS
+real browser IndexedDB and pinned browser SDK, independent contexts cross-sync and exact ack PASS
+browser context offline, page close/reopen real IDB retention, conflict and independent pending recovery, SDK reconnect/tombstone PASS
+Browser SDK QA 3/3 passed
+metrics synthetic A {"starts":1,"stops":0,"reconnects":1,"ownerChecks":2,"ownerCheckMs":52,"initialSnapshots":2,"initialRecords":2,"deltaEvents":2,"estimatedReceivedBytes":2892,"transactions":2,"transactionMs":25,"transactionMaxMs":17,"acks":1,"conflicts":1,"writeErrors":0,"passBatches":0,"passErrors":0,"pendingTasks":1,"pendingCategories":0,"pendingPass":0,"active":true,"visible":true,"connected":true,"ready":true,"observedMs":427}
+metrics synthetic B {"starts":1,"stops":0,"reconnects":0,"ownerChecks":1,"ownerCheckMs":338,"initialSnapshots":2,"initialRecords":0,"deltaEvents":5,"estimatedReceivedBytes":3703,"transactions":2,"transactionMs":60,"transactionMaxMs":42,"acks":2,"conflicts":0,"writeErrors":0,"passBatches":0,"passErrors":0,"pendingTasks":0,"pendingCategories":0,"pendingPass":0,"active":true,"visible":true,"connected":true,"ready":true,"observedMs":1509}
+rules compile/load HTTP 200
