@@ -1,0 +1,1 @@
+{"name":"N.O.V.A. Task","short_name":"NOVA Task","description":"個人用タスク管理","id":"./","start_url":"./","scope":"./","display":"standalone","background_color":"#0b111a","theme_color":"#0b111a","lang":"ja","icons":[{"src":"./icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},{"src":"./icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"}]}
