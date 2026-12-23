@@ -1,0 +1,17 @@
+PASS actual app exporter counts active+pending; no auth/task text/ID/URL
+PASS empty and invalid build guard
+PASS app parser rejects malformed/extraneous fields/types/time/counts/size (15 cases)
+PASS receiver exact app roundtrip; local aggregate, display and timestamp only
+PASS widget refresh ignores incoming text and clipboard, no writes/alerts
+PASS manual cancellation and multi-text reject preserve local value
+PASS receiver rejects malformed/extraneous fields/types/time/counts/size (15 cases)
+PASS older import and future >5 minutes rejected; newer accepted
+PASS equal timestamp exact replay is content-idempotent but user confirms again
+PASS stale label boundary and first-time empty/corrupt file safe blank
+PASS manual clipboard read only after explicit choice; double-confirm erase local file only
+PASS simulated write error is signaled; old value preserved if write never executed
+OBSERVED LIMITATION same timestamp different aggregate can replace local after manual confirmation
+OBSERVED LIMITATION duplicate JSON keys parsed last-wins in both current app parser and receiver
+OBSERVED LIMITATION concurrent update simulated during manual confirmation can overwrite newer aggregate
+OBSERVED LIMITATION simulated partial/corrupted write detected but old aggregate is not restored
+PASS_GROUPS 12; OBSERVED_LIMITATIONS 4; Scriptable APIs mocked, no iPhone/Firebase

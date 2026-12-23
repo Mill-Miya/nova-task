@@ -1,0 +1,19 @@
+PASS first import with explicit confirmation, temp validation + move, exact aggregate
+PASS widget refresh only reads; ignores share and clipboard
+PASS strict duplicate, escaped duplicate, unsafe keys and malformed/unknown data
+PASS old/future/equal-conflict reject; identical replay no-op without confirm
+PASS future tolerance exactly five minutes still accepted with confirmation
+PASS cancel and multiple texts do not write
+PASS new import replaces main, keeps verified previous backup
+PASS confirmation-race recheck refuses overwrite newer snapshot
+PASS write-preparation race recheck refuses newer snapshot overwrite
+PASS temp write error/corruption never touches previous main value
+PASS backup preparation failure leaves current main untouched
+PASS backup replacement failure preserves current main
+PASS primary replace fails without loss: previous snapshot remains, backup valid
+PASS primary replacement partial/corrupt failure recovers previous valid backup
+PASS valid backup with corrupt primary stays sole recovery point through next failed save
+PASS stale recovery and missing/invalid files give honest display
+PASS manual clipboard and double-confirm erase only own two aggregate files
+PASS_GROUPS 17; Scriptable APIs mocked, no iPhone/Firebase; inter-process atomicity not verified
+
