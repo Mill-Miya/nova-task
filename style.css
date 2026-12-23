@@ -57,3 +57,13 @@ body{background:radial-gradient(ellipse at 65% 0%,var(--gradient) 0%,var(--bg) 5
 #extraFilters>label:first-child{grid-column:auto}
 .mobile-lanes button:focus-visible{outline-offset:-2px}
 @media(max-width:760px){.mobile-nav button:focus-visible{outline-offset:-2px}#workspace[data-scope=dashboard] #dashboardLists .mini-task{overflow-wrap:anywhere}#widgetOutput{white-space:pre-wrap}}
+/* QA: prevent long unbroken user-entered strings from widening narrow cards. */
+.mini-task,.task-card .meta,.card strong,.card p,.category-row strong,#moveTaskName,#taskTimestamps,#notice{overflow-wrap:anywhere;min-width:0}
+.mini-task span{flex-shrink:0}.quick-form input,.subtask-row input[type=text],.task-actions select,input,textarea,select{min-width:0;max-width:100%}
+@media(max-width:760px){
+ /* iOS may resize only the visual viewport when the keyboard opens.
+    CSS fallback is the existing dynamic viewport when the API is absent. */
+ dialog[open]{top:calc(var(--nova-visible-top,0px) + 12px);bottom:auto;margin:0 auto;max-height:min(calc(100dvh - 24px),calc(var(--nova-visible-height,100dvh) - 24px));overflow-y:auto;overscroll-behavior:contain}
+ :root[data-soft-keyboard=true] .edit-actions{position:static;padding-bottom:8px}
+ .edit-actions button{white-space:normal;min-height:44px}.mobile-nav{padding-left:max(8px,env(safe-area-inset-left));padding-right:max(8px,env(safe-area-inset-right))}
+}

@@ -94,19 +94,25 @@ export class PassWorker {
   try{requireSession(this.auth,session);return this.auth.canSync?.()===true&&this.capabilities?.passSchema===true}catch{return false}
  }
  guard(session){if(!this.alive(session))fail('SYNC_BLOCKED','本人・通信・画面条件を満たさないため保留します。')}
- async setState(session,e,state,reason,{resolutionAllowed=false}={}){
+ async setState(session,e,state,reason,{resolutionAllowed=false,soleAttempt=false}={}){
   if(!this.alive(session))return;
-  await this.store.mutate(st=>{
-   this.guard(session);const l=writableLedger(st);const k=key(e.passId,e.itemIndex),cur=l.items[k];if(!cur||cur.opId!==e.opId||cur.state==='applied')return;
+  const changed=await this.store.mutate(st=>{
+   this.guard(session);const l=writableLedger(st);const k=key(e.passId,e.itemIndex),cur=l.items[k];if(!cur||cur.opId!==e.opId||['applied','skipped'].includes(cur.state))return cur?.state;
+   // A second tab may have attempted the write since this worker read its snapshot.
+   // Definitive no-write evidence is discardable only if no send ever occurred,
+   // or the one and only durable send returned a definitive conflict.
+   if(state==='conflict'&&resolutionAllowed&&cur.mayHaveWritten===true&&!(soleAttempt&&cur.attemptCount===1)){state='unknown';reason='複数の送信試行があるため結果を確定できません。';resolutionAllowed=false;}
    l.items[k]={...cur,state,reason,resolutionAllowed:state==='conflict'&&resolutionAllowed};const op=st.pending[e.taskId];if(state==='conflict'&&op?.opId===e.opId)st.pending[e.taskId]={...op,state:'conflict',reason:'PASS: '+reason};
+   return state;
   });
+  return changed.result;
  }
  async markAttempt(session,e){
   this.guard(session);
   return this.store.mutate(st=>{
    this.guard(session);const l=writableLedger(st),k=key(e.passId,e.itemIndex),cur=l.items[k];
    if(!cur||cur.opId!==e.opId||!['queued','pending','unknown'].includes(cur.state)||st.pending[e.taskId]?.opId!==e.opId)fail('REVIEW_STALE','送信待ち記録が変更されました。');
-   l.items[k]={...cur,state:'pending',mayHaveWritten:true,resolutionAllowed:false};
+   l.items[k]={...cur,state:'pending',mayHaveWritten:true,attemptCount:(cur.attemptCount??(cur.mayHaveWritten?1:0))+1,resolutionAllowed:false};
   });
  }
  async localAck(session,e,receipt,record){
@@ -122,10 +128,10 @@ export class PassWorker {
   this.guard(session);
   // Durable immutable PASS-ID reservation must precede every task mutation.
   const reserved=await this.cloud.reservePass(e.passId,e.envelopeFingerprint,()=>this.alive(session));this.guard(session);
-  if(reserved!==e.envelopeFingerprint){const uncertain=e.mayHaveWritten===true;await this.setState(session,e,uncertain?'unknown':'conflict','同一PASS IDの内容が異なります。',{resolutionAllowed:!uncertain});return uncertain?'unknown':'conflict'}
+  if(reserved!==e.envelopeFingerprint){const uncertain=e.mayHaveWritten===true;return await this.setState(session,e,uncertain?'unknown':'conflict','同一PASS IDの内容が異なります。',{resolutionAllowed:!uncertain})??'unknown'}
   const existing=await this.cloud.readReceipt(e.passId,e.itemIndex,()=>this.alive(session));this.guard(session);
   if(existing!==null&&existing!==undefined){
-   if(!compatible(existing,e)){const uncertain=e.mayHaveWritten===true;await this.setState(session,e,uncertain?'unknown':'conflict','サーバー受領情報が一致しません。',{resolutionAllowed:!uncertain});return uncertain?'unknown':'conflict'}
+   if(!compatible(existing,e)){const uncertain=e.mayHaveWritten===true;return await this.setState(session,e,uncertain?'unknown':'conflict','サーバー受領情報が一致しません。',{resolutionAllowed:!uncertain})??'unknown'}
    const record=await this.cloud.readTask(e.taskId,()=>this.alive(session));this.guard(session);
    if(!record||record.id!==e.taskId||record.rev<existing.appliedRev){await this.setState(session,e,'unknown','受領記録と現在のタスクが整合しません。');return 'unknown'}
    // Receipt is durable authoritative proof. Current task may have advanced.
@@ -138,8 +144,7 @@ export class PassWorker {
     // If an earlier network action timed out and the target has subsequently
     // advanced, we cannot reconstruct history from current state only.
     const uncertain=e.state==='unknown'||e.mayHaveWritten===true||!pending;
-    await this.setState(session,e,uncertain?'unknown':'conflict',uncertain?'過去の結果が確定できません。再送せず確認を保留します。':'対象のリビジョン・出典が一致しません。',{resolutionAllowed:!uncertain});
-    return uncertain?'unknown':'conflict';
+    return await this.setState(session,e,uncertain?'unknown':'conflict',uncertain?'過去の結果が確定できません。再送せず確認を保留します。':'対象のリビジョン・出典が一致しません。',{resolutionAllowed:!uncertain})??'unknown';
    }
    await this.markAttempt(session,e);this.guard(session); // durable uncertainty marker before network
    const result=await this.cloud.writeTask(pending,()=>this.alive(session));this.guard(session);
@@ -147,8 +152,8 @@ export class PassWorker {
    record=result?.record??await this.cloud.readTask(e.taskId,()=>this.alive(session));this.guard(session);
    if(!hasRemoteProof(record,e)){
     const definite=result?.kind==='conflict'&&!e.mayHaveWritten&&e.state!=='unknown';
-    await this.setState(session,e,definite?'conflict':'unknown',definite?'サーバーの更新競合です。':'サーバー反映の確認が取れていません。',{resolutionAllowed:definite});
-    return definite?'conflict':'unknown';
+    const finalState=await this.setState(session,e,definite?'conflict':'unknown',definite?'サーバーの更新競合です。':'サーバー反映の確認が取れていません。',{resolutionAllowed:definite,soleAttempt:true});
+    return ['conflict','unknown','applied'].includes(finalState)?finalState:'unknown';
    }
   }
   if(record.rev!==e.baseRev+1||typeof record.lastOp!=='string'){await this.setState(session,e,'unknown','タスクは反映済みの可能性がありますが、その後の更新により元の受領情報を確定できません。');return 'unknown'}
@@ -167,7 +172,7 @@ export class PassWorker {
    const work=Object.values(readLedger(snapshot).items).filter(x=>['queued','pending','unknown'].includes(x.state));
    for(const e of work){
     if(!this.alive(session))break;
-    try{const result=await this.process(session,e);counts[result]++}
+    try{const result=await this.process(session,e);counts[['applied','conflict','unknown'].includes(result)?result:'unknown']++}
     catch(error){
      if(!this.alive(session))break;
      // Do not log raw provider error or clipboard contents.

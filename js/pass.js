@@ -277,7 +277,12 @@ export async function prepareImportCommit(review,selectedIndices,freshSnapshot,{
 function randomPassId(){if(!globalThis.crypto?.getRandomValues)fail('CRYPTO_UNAVAILABLE','安全なブラウザ環境が必要です。');return 'NOVA-PASS-'+[...crypto.getRandomValues(new Uint8Array(6))].map(x=>x.toString(16).padStart(2,'0').toUpperCase()).join('')}
 function selectForExport(records,filter){
  assert(Array.isArray(records),'タスク配列が必要です。');
- return records.filter(r=>!r.deleted&&!r.trashed&&(!r.archived||filter.includeArchived===true||Array.isArray(filter.ids)&&filter.ids.includes(r.id))&&(!filter.incomplete||r.status!=='Done')&&(!filter.ids||filter.ids.includes(r.id))&&(!filter.category||r.category===filter.category)&&(!filter.dueFrom||r.due&&r.due>=filter.dueFrom)&&(!filter.dueTo||r.due&&r.due<=filter.dueTo)&&(!filter.updatedSince||r.updatedAt>filter.updatedSince));
+ const selected=records.filter(r=>!r.deleted&&!r.trashed&&(!r.archived||filter.includeArchived===true||Array.isArray(filter.ids)&&filter.ids.includes(r.id))&&(!filter.incomplete||r.status!=='Done')&&(!filter.ids||filter.ids.includes(r.id))&&(!filter.category||r.category===filter.category)&&(!filter.dueFrom||r.due&&r.due>=filter.dueFrom)&&(!filter.dueTo||r.due&&r.due<=filter.dueTo)&&(!filter.updatedSince||r.updatedAt>filter.updatedSince));
+ if(filter.ids!==undefined){
+   assert(Array.isArray(filter.ids)&&filter.ids.length>0&&new Set(filter.ids).size===filter.ids.length,'選択したタスクIDが不正です。');
+   if(selected.length!==filter.ids.length||new Set(selected.map(r=>r.id)).size!==filter.ids.length||filter.ids.some(id=>!selected.some(r=>r.id===id)))fail('EXPORT_SELECTION_STALE','選択したタスクが変更・削除されました。再選択してください。');
+ }
+ return selected;
 }
 export function exportPass(records,{recipient='DOTS',passId,issuedAt,meta,filter={}}={}){
  const chosen=selectForExport(records,filter);

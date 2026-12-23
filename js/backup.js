@@ -132,7 +132,7 @@ function categoryBackupRow(t,pending=false){
  {id:categoryId(t.id),rev:int(t.rev,1,1000000000,'カテゴリの版'),updatedAt:int(t.updatedAt,0,maxTime,'カテゴリ更新日時'),deleted:bool(t.deleted,'カテゴリ削除状態'),draft:categoryDraft(t.draft)};
 }
 function pattern(v,re,label){if(typeof v!=='string'||!re.test(v))bad(label+' が不正です。');return v;}
-const RECEIPT_FIELDS=['passId','itemIndex','envelopeFingerprint','state','taskId','baseRev','sourceFingerprint','sourceVersion','source','externalId','appliedRev','mayHaveWritten','resolutionAllowed','reason'];
+const RECEIPT_FIELDS=['passId','itemIndex','envelopeFingerprint','state','taskId','baseRev','sourceFingerprint','sourceVersion','source','externalId','appliedRev','mayHaveWritten','resolutionAllowed','reason','attemptCount'];
 function passContext(r){
  obj(r,['passId','itemIndex','envelopeFingerprint','sourceFingerprint','sourceVersion'],'PASS未完了履歴');
  return {passId:pattern(r.passId,/^NOVA-PASS-[0-9A-F]{12}$/,'PASS ID'),itemIndex:int(r.itemIndex,0,99,'PASS項目番号'),envelopeFingerprint:pattern(r.envelopeFingerprint,/^[0-9a-f]{64}$/,'PASS指紋'),sourceFingerprint:pattern(r.sourceFingerprint,/^[0-9a-f]{64}$/,'PASS出所指紋'),sourceVersion:int(r.sourceVersion,1,1000000000,'外部版')};
@@ -153,6 +153,7 @@ function receipt(r){
  for(const [k,re] of [['sourceFingerprint',/^[0-9a-f]{64}$/],['source',/^[A-Z0-9][A-Z0-9._-]{0,63}$/],['externalId',/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/]])if(own(r,k))out[k]=pattern(r[k],re,k);
  for(const k of ['mayHaveWritten','resolutionAllowed'])if(own(r,k))out[k]=bool(r[k],k);
  if(own(r,'reason'))out.reason=str(r.reason,0,500,'PASS履歴理由');
+ if(own(r,'attemptCount'))out.attemptCount=int(r.attemptCount,0,Number.MAX_SAFE_INTEGER,'PASS試行回数');
  if(own(out,'baseRev')&&own(out,'appliedRev')&&out.appliedRev!==out.baseRev+1)bad('PASS受領版と元版が不一致です。');
  return out;
 }
@@ -352,6 +353,7 @@ function describe(incoming,kind,ctx,a){
  if(pending){action='conflict';reason='現在の未送信データ・競合があります。';}
  else if(oldSource&&newSource&&a.externalKey(local.draft)!==a.externalKey(incoming.draft)){action='source-conflict';reason='既存のPASS出所と異なるため、変更できません。';}
  else if(oldSource&&newSource&&newSource.sourceVersion<oldSource.sourceVersion){action='stale-source';reason='外部データの旧版は復元できません。';}
+ else if(oldSource&&newSource&&newSource.sourceVersion>oldSource.sourceVersion){action='source-review';reason='バックアップだけでPASS外部版を進めることはできません。正規のPASS取込・照合が必要です。';}
  else if(oldSource&&newSource&&newSource.sourceVersion===oldSource.sourceVersion&&(newSource.fingerprint!==oldSource.fingerprint||newSource.lastPassId!==oldSource.lastPassId)){action='source-conflict';reason='外部版が同じですが内容指紋が異なります。';}
  else if(incoming.passContext){action='pass-pending-audit';reason='未完了PASSは履歴のみ。PASS専用の照合・再開手順が必要です。';}
  else if(newSource&&!oldSource&&!a.allowProvenanceRestore){action='source-review';reason='出所を新規登録するため、v3の独立検証を要します。';}
