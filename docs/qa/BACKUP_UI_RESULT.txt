@@ -1,0 +1,8 @@
+PASS real browser backup download exact; explicit local restore; old and pending protected; confirmation cancel
+PASS no repeated restore duplicate; imported draft explicit selection
+PASS preview race rejected atomically, no partial new record
+PASS duplicate JSON keys, unsupported version and >5 MiB file reject
+PASS restored and preexisting pending state retained on real IDB reload
+PASS actual dialog double submit and Escape while save pending, one real IDB commit
+PASS mobile touch tap move and delayed duplicate click/cancel guard
+PASS real Chromium emulated touch drag cancellation, no task move

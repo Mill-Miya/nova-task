@@ -1,0 +1,19 @@
+PASS real browser backup download exact; explicit local restore; old and pending protected; confirmation cancel
+PASS no repeated restore duplicate; imported draft explicit selection
+PASS preview race rejected atomically, no partial new record
+PASS duplicate JSON keys, unsupported version and >5 MiB file reject
+PASS restored and preexisting pending state retained on real IDB reload
+PASS actual dialog double submit and Escape while save pending, one real IDB commit
+PASS mobile touch tap move and delayed duplicate click/cancel guard
+locator.waitFor: Timeout 3000ms exceeded.
+Call log:
+[2m  - waiting for locator('#touchDropBar') to be visible[22m
+[2m    10 × locator resolved to hidden <div hidden="" id="touchDropBar" aria-hidden="true" class="touch-drop-bar">…</div>[22m
+
+    at <isolated-local>/qa-backup.cjs:37:589 {
+  log: [
+    "  - waiting for locator('#touchDropBar') to be visible",
+    '    10 × locator resolved to hidden <div hidden="" id="touchDropBar" aria-hidden="true" class="touch-drop-bar">…</div>'
+  ],
+  name: 'TimeoutError'
+}
