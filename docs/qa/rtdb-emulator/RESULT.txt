@@ -1,0 +1,54 @@
+rules compile/load HTTP 200
+unauth read marker PASS 401
+owner read marker PASS 200
+wrong UID marker PASS 401
+unverified marker PASS 401
+nonGoogle marker PASS 401
+other path PASS 401
+whole owner read PASS 401
+root read PASS 401
+marker write PASS 401
+schema marker write PASS 401
+unauth task write PASS 401
+wrong UID task write PASS 401
+valid owner task create PASS 200
+owner task read PASS 200
+unauth task read PASS 401
+wrong UID task read PASS 401
+extra field PASS 401
+bad rev PASS 401
+fractional rev PASS 401
+oversize PASS 401
+schema downgrade PASS 401
+old timestamp PASS 401
+bad ID PASS 401
+bad status PASS 401
+physical delete PASS 401
+approved edit PASS 200
+replay old rev PASS 401
+tombstone PASS 200
+tombstone resurrection PASS 401
+category owner create PASS 200
+category wrong UID PASS 401
+category bad hex PASS 401
+reserve PASS PASS 200
+overwrite reservation PASS 401
+PASS task create PASS 200
+receipt wrong proof PASS 401
+receipt correct proof PASS 200
+receipt replay overwrite PASS 401
+receipt nonowner read PASS 401
+partial fixture PASS 200
+child-only edit no rev PASS 401
+child-only delete required field PASS 401
+partial invalid field PASS 401
+partial correct rev edit PASS 200
+whole owner multi-path forbidden marker PASS 401
+failed multi-path leaves original intact PASS 200
+category fractional order PASS 401
+receipt extra field PASS 401
+owner tasks collection PASS 200
+wrong user task collection PASS 401
+locked task read PASS 401
+locked task write PASS 401
+52/52 rule cases passed
