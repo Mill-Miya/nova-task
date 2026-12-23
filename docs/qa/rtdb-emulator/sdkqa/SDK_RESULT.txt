@@ -1,0 +1,16 @@
+(node:55) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of <isolated-test-directory>/firebase.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to <isolated-test-directory>/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+real SDK initial callbacks / equal timestamp / task and category cursors PASS 
+real Sync transaction / exact pending acknowledgement / cross-client delta PASS local-emulator ms=92
+offline pending retained across Store close/reopen (fake-indexeddb process only) PASS 
+resume catches missed delta, keeps stale draft as conflict and flushes independent pending create PASS 
+two logical clients at same base revision: exactly one commit and loser conflict PASS 
+actual SDK category transaction/delta/ack independent of task cursor PASS 
+SDK actual offline/online transport, real delta tombstone, owner gate recheck PASS 
+real emulator revoked access stops Sync and preserves unsubmitted draft (mock auth) PASS 
+metrics synthetic run A {"starts":4,"stops":4,"reconnects":1,"ownerChecks":5,"ownerCheckMs":204,"initialSnapshots":6,"initialRecords":10,"deltaEvents":5,"estimatedReceivedBytes":6871,"transactions":3,"transactionMs":38,"transactionMaxMs":20,"acks":1,"conflicts":2,"writeErrors":0,"passBatches":0,"passErrors":0,"pendingTasks":2,"pendingCategories":0,"pendingPass":0,"active":false,"visible":true,"connected":false,"ready":false,"observedMs":1063}
+metrics synthetic run B {"starts":2,"stops":1,"reconnects":0,"ownerChecks":2,"ownerCheckMs":127,"initialSnapshots":4,"initialRecords":7,"deltaEvents":6,"estimatedReceivedBytes":7818,"transactions":5,"transactionMs":159,"transactionMaxMs":78,"acks":5,"conflicts":0,"writeErrors":0,"passBatches":0,"passErrors":0,"pendingTasks":0,"pendingCategories":0,"pendingPass":0,"active":true,"visible":true,"connected":true,"ready":true,"observedMs":1063}
+SDK QA 8/8 passed
+rules compile/load HTTP 200

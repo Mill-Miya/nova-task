@@ -1,0 +1,7 @@
+{
+  "dependencies": {
+    "@firebase/app": "0.16.8",
+    "@firebase/database": "1.1.8",
+    "fake-indexeddb": "6.2.4"
+  }
+}
