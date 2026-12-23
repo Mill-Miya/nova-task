@@ -1,0 +1,31 @@
+{
+  "protocol": "NOVA-PASS",
+  "version": "1.1",
+  "transport": "inline",
+  "passId": "NOVA-PASS-000000000002",
+  "issuer": "MUSE",
+  "recipient": "N.O.V.A. Task",
+  "issuedAt": "2030-01-01T09:00:00+09:00",
+  "dataType": "task",
+  "operation": "task.create",
+  "payload": {
+    "items": [
+      {
+        "source": "NOVA-ASTRO",
+        "externalId": "DEMO-ARCHIVE-001:restore-check",
+        "sourceVersion": 1,
+        "task": {
+          "title": "（架空）研究アーカイブの整合性確認候補",
+          "status": "Backlog",
+          "priority": "P3",
+          "category": "開発",
+          "notes": "休止中の研究。本人の明示指示までは探索・申請・外部アクセスを開始しない。"
+        }
+      }
+    ]
+  },
+  "meta": {
+    "project": "NOVA-ASTRO",
+    "summary": "架空データ。探索再開指示ではない。"
+  }
+}

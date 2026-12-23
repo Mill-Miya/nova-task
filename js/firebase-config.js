@@ -9,5 +9,6 @@ export const firebaseConfig = {
   messagingSenderId: "218032832874",
   appId: "1:218032832874:web:53223c3751e6bef6eea513"
 };
-// Leave empty until the owner signs in and checks the generated UID in Firebase Console.
-export const ownerUid = "ow1i79nNOOUkLi7PpDpRRIZfBeu2";
+// Owner identity is checked by the server-gated access sentinel, not published in source.
+export const ownerUid = '';
+export const ownerAccessMode = 'sentinel';

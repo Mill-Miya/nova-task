@@ -1,0 +1,26 @@
+{
+  "protocol": "NOVA-PASS",
+  "version": "1.1",
+  "transport": "inline",
+  "passId": "NOVA-PASS-000000000003",
+  "issuer": "MUSE",
+  "recipient": "N.O.V.A. Task",
+  "issuedAt": "2030-01-01T09:00:00+09:00",
+  "dataType": "task",
+  "operation": "task.update",
+  "payload": {
+    "items": [
+      {
+        "source": "NOVA-CAREER",
+        "externalId": "DEMO-OP-001:review",
+        "sourceVersion": 2,
+        "taskId": "dd3969b6-3633-809c-8af9-8688cd1129c1",
+        "baseRev": 1,
+        "task": {
+          "due": "2030-01-06",
+          "notes": "（架空）日付を変更するデモ。参加可否は未確認。"
+        }
+      }
+    ]
+  }
+}

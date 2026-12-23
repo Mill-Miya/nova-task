@@ -1,0 +1,25 @@
+{
+  "protocol": "NOVA-PASS",
+  "version": "1.1",
+  "transport": "inline",
+  "passId": "NOVA-PASS-000000000006",
+  "issuer": "DOTS",
+  "recipient": "N.O.V.A. Task",
+  "issuedAt": "2030-01-01T09:00:00+09:00",
+  "dataType": "task",
+  "operation": "task.upsert",
+  "payload": {
+    "items": [
+      {
+        "source": "NOVA-CAREER",
+        "externalId": "DEMO-OP-002:review",
+        "sourceVersion": 1,
+        "baseRev": 0,
+        "task": {
+          "title": "（架空）新規募集の確認候補",
+          "status": "Backlog"
+        }
+      }
+    ]
+  }
+}

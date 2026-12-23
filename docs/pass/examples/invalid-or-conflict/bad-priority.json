@@ -1,0 +1,57 @@
+{
+  "protocol": "NOVA-PASS",
+  "version": "1.1",
+  "transport": "inline",
+  "passId": "NOVA-PASS-000000000001",
+  "issuer": "DOTS",
+  "recipient": "N.O.V.A. Task",
+  "issuedAt": "2030-01-01T09:00:00+09:00",
+  "dataType": "task",
+  "operation": "task.create",
+  "payload": {
+    "items": [
+      {
+        "source": "NOVA-CAREER",
+        "externalId": "DEMO-OP-001:review",
+        "sourceVersion": 1,
+        "task": {
+          "title": "（架空）企業Aの募集条件を確認",
+          "notes": "架空の検証例。参加資格・費用・期限を公式情報で確認する。応募はしない。",
+          "priority": "P4",
+          "status": "To Do",
+          "due": "2030-01-07",
+          "dueTime": "17:00",
+          "category": "就職活動",
+          "tags": "架空, 募集確認",
+          "relatedUrls": [
+            "https://example.org/career/demo"
+          ],
+          "subtasks": [
+            {
+              "title": "対象年度を見る",
+              "completed": false
+            },
+            {
+              "title": "参加条件を見る",
+              "completed": false
+            }
+          ]
+        }
+      },
+      {
+        "source": "NOVA-CAREER",
+        "externalId": "DEMO-OP-001:decision",
+        "sourceVersion": 1,
+        "task": {
+          "title": "（架空）参加の可否を自分で判断",
+          "category": "就職活動",
+          "priority": "P2"
+        }
+      }
+    ]
+  },
+  "meta": {
+    "project": "NOVA-CAREER",
+    "summary": "すべて架空の試験データ。実際のPASS・募集・期限ではない。"
+  }
+}
