@@ -17,12 +17,26 @@ function portable(state){
  for(const r of snap.tasks){const original=state.records[r.id];if(names.has(original?.categoryId))r.category=names.get(original.categoryId);if(snap.pendingIds.includes(r.id))r.pending=true;}
  return snap;
 }
+// A slow File.text() must never replace a newer selection, manual edit or session.
+export function createLatestBackupReader({session,clear,write,error,maxBytes}){
+ let generation=0;
+ function invalidate(){generation++;}
+ async function read(file){
+  const token=++generation,g=session(),current=()=>token===generation&&g===session();
+  clear();
+  if(!file)return;
+  if(file.size>maxBytes){if(current())error('ファイルが大きすぎます。');return;}
+  try{const text=await file.text();if(current())write(text);}
+  catch(e){if(current())error(e instanceof Error?e.message:String(e));}
+ }
+ return {read,invalidate};
+}
 export function setupTransferUI({read,session,restore,applyPass=null,passReady=()=>false,previewPass=null,discardPass=null}){
  let passReview=null,passChecked=new Set(),passBatches=[],restoreReview=null,restoreSelected=new Set(),restoreCategorySelected=new Set(),restoreIndex=0,pickIndex=0,pickTasks=[],pickSelected=new Set(),backupDocument='',backupName='',backupMime='',lastSession=session();
  const PAGE=50;
  const resetPass=()=>{passReview=null;passChecked.clear();$('passRows').replaceChildren();$('passApply').disabled=true;$('passSelectAll').hidden=true;$('passStatus').textContent='';};
  const resetRestore=()=>{restoreReview=null;restoreSelected.clear();restoreCategorySelected.clear();restoreIndex=0;$('restoreRows').replaceChildren();$('restoreNav').hidden=true;$('restoreSelectAll').hidden=true;$('restoreApply').disabled=true;$('restoreStatus').textContent='';};
- const clear=()=>{resetPass();resetRestore();passBatches=[];pickTasks=[];pickSelected.clear();pickIndex=0;backupDocument='';backupName='';backupMime='';for(const id of ['passInput','passOutput','backupOutput','restoreInput','backupFile'])$(id).value='';for(const id of ['passExportStatus','backupExportStatus','passPickPage','restorePage'])$(id).textContent='';$('passPickList').replaceChildren();$('passBatch').replaceChildren();$('passHistory').replaceChildren();$('passExportCat').replaceChildren();$('passBatchWrap').hidden=true;for(const id of ['passCopy','passDownload','backupDownload'])$(id).disabled=true;lastSession=session();};
+ const clear=()=>{backupReader.invalidate();resetPass();resetRestore();passBatches=[];pickTasks=[];pickSelected.clear();pickIndex=0;backupDocument='';backupName='';backupMime='';for(const id of ['passInput','passOutput','backupOutput','restoreInput','backupFile'])$(id).value='';for(const id of ['passExportStatus','backupExportStatus','passPickPage','restorePage'])$(id).textContent='';$('passPickList').replaceChildren();$('passBatch').replaceChildren();$('passHistory').replaceChildren();$('passExportCat').replaceChildren();$('passBatchWrap').hidden=true;for(const id of ['passCopy','passDownload','backupDownload'])$(id).disabled=true;lastSession=session();};
  const checkSession=()=>{if(lastSession!==session())throw Error('セッションが変わりました。再度確認してください。');};
  const ready=()=>typeof applyPass==='function'&&passReady()===true;function refreshReady(){ $('passApplyInfo').textContent=ready()?'反映前に最新の状態を再確認し、承認された変更だけ送信待ちとして保存します。':'解析・差分プレビューのみ利用可能。PASS受領記録・本人限定データ規則の検証が完了するまで反映操作を停止しています。';updatePassButton();}refreshReady();
  function drawPass(){if(!passReview)return;$('passStatus').textContent=summary(passReview.counts)+' / 発行元 '+passReview.pass.issuer+' / '+passReview.pass.passId+'。現在端末にある記録による暫定判定です。';
@@ -47,7 +61,8 @@ export function setupTransferUI({read,session,restore,applyPass=null,passReady=(
  $('backupPreview').onclick=async()=>{const g=session(),format=$('backupFormat').value;try{checkSession();const s=await read();if(g!==session())return;const a=adapter(s),data=backup.makeBackup(s,{adapter:a,includePending:format==='json'&&$('backupIncludePending').checked});backupDocument=format==='json'?backup.stringifyBackup(data,{adapter:a}):format==='csv'?backup.exportCSV(data,{adapter:a}):backup.exportMarkdown(data,{adapter:a});backupName='NOVA-Task-backup-'+new Date().toISOString().slice(0,10)+'.'+format;backupMime=format==='json'?'application/json':format==='csv'?'text/csv;charset=utf-8':'text/markdown;charset=utf-8';$('backupOutput').value=backupDocument;$('backupDownload').disabled=false;$('backupExportStatus').textContent='同期済み '+data.tasks.length+'件 / 未送信 '+data.pending.length+'件。確認後に保存してください。';}
  catch(e){if(g===session()){backupDocument='';$('backupOutput').value='';$('backupDownload').disabled=true;$('backupExportStatus').textContent=e.message;}}};
  $('backupDownload').onclick=()=>{if(backupDocument)download(backupDocument,backupName,backupMime);};
- $('restoreInput').oninput=resetRestore;$('backupFile').onchange=async()=>{resetRestore();$('restoreInput').value='';const f=$('backupFile').files?.[0],g=session();if(!f)return;if(f.size>backup.LIMITS.bytes){$('restoreStatus').textContent='ファイルが大きすぎます。';return;}try{const raw=await f.text();if(g===session())$('restoreInput').value=raw;}catch(e){if(g===session())$('restoreStatus').textContent=e.message;}};
+ const backupReader=createLatestBackupReader({session,clear:()=>{resetRestore();$('restoreInput').value='';},write:text=>{$('restoreInput').value=text;},error:text=>{$('restoreStatus').textContent=text;},maxBytes:backup.LIMITS.bytes});
+ $('restoreInput').oninput=()=>{backupReader.invalidate();resetRestore();};$('backupFile').onchange=()=>backupReader.read($('backupFile').files?.[0]);
  function drawRestore(){if(!restoreReview)return;const rows=[...restoreReview.entries,...restoreReview.categoryEntries],visible=rows.slice(restoreIndex*PAGE,(restoreIndex+1)*PAGE);
  $('restoreStatus').textContent='タスク: '+summary(restoreReview.counts)+' / カテゴリ: '+summary(restoreReview.categoryCounts)+'。PASS受領記録は監査用で復元しません。';
  $('restoreRows').replaceChildren(...visible.map(r=>{const cat=r.kind.startsWith('category'),set=cat?restoreCategorySelected:restoreSelected,label=r.incoming.draft.title??r.incoming.draft.name??r.id;const row=node('div','transfer-row');row.append(rowCheck((cat?'カテゴリ · ':'')+(messages[r.action]??r.action)+' · '+label,set.has(r.key),!r.selectable,checked=>{checked?set.add(r.key):set.delete(r.key);updateRestoreButton();}));row.append(node('p','',r.reason+' / '+r.kind+' / 元版 '+r.sourceRev));row.append(details('現在と復元候補を比較',{current:r.current?.draft??null,incoming:r.incoming.draft}));return row;}));
