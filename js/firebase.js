@@ -5,8 +5,82 @@ import {compareAndSet,mergeRecord,markConflict,claimPending} from './model.js';
 import {categoryState,compareAndSetCategory,mergeCategoryRecord,markCategoryConflict,claimCategoryPending} from './category.js';
 import {PassWorker,readLedger} from './pass-ledger.js';
 import {createPassTransport} from './pass-transport.js';
+import {chooseWidgetPublication} from './widget-publisher.js';
+import {chooseWidgetProjection,makeAllocation} from './widget-projection.js';
 export function isGoogleUser(user){return !!user&&typeof user.uid==='string'&&!!user.uid&&user.emailVerified===true&&Array.isArray(user.providerData)&&user.providerData.some(p=>p.providerId==='google.com');}
 export function isAllowedOwner(user,ownerUid){return !!ownerUid&&isGoogleUser(user)&&user.uid===ownerUid;}
+// Read only the protected aggregate branch to confirm optional feature access.
+// This gate prevents sending count payloads to a disabled feature. A later
+// revoke still races with a request already sent; Rules remain authoritative.
+export async function checkWidgetSummaryAccess(api,stillCurrent){
+ const owner=api?.ownerUid,db=api?.db;
+ const allowed=()=>!!db&&api.ownerUid===owner&&isAllowedOwner(api.auth.currentUser,owner)&&stillCurrent()&&!document.hidden&&navigator.onLine;
+ if(!allowed())return 'unavailable';
+ let timer;
+ try{
+  await Promise.race([get(ref(db,'widgetSummary')),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('widget gate timeout')),5000);})]);
+  return allowed()?'allowed':'unavailable';
+ }catch(e){return /permission.denied|permission_denied|permission-denied/i.test(String(e?.code??e?.message??e))?'denied':'unavailable';}
+ finally{clearTimeout(timer);}
+}
+// Independent owner-only action capability check. Do not build titles or
+// grants until this separately gated protected branch read succeeds.
+export async function checkWidgetProjectionAccess(api,stillCurrent){
+ const owner=api?.ownerUid,db=api?.db;
+ const allowed=()=>!!db&&api.ownerUid===owner&&isAllowedOwner(api.auth.currentUser,owner)&&stillCurrent()&&!document.hidden&&navigator.onLine;
+ if(!allowed())return 'unavailable';
+ let timer;
+ try{
+  await Promise.race([get(ref(db,'widgetProjection')),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('widget action gate timeout')),5000);})]);
+  return allowed()?'allowed':'unavailable';
+ }catch(e){return /permission.denied|permission_denied|permission-denied/i.test(String(e?.code??e?.message??e))?'denied':'unavailable';}
+ finally{clearTimeout(timer);}
+}
+// Atomic derived branch only. Canonical data is not writable through this
+// publisher. Rules must additionally enforce the administrator action flag.
+export async function publishWidgetProjection(api,candidate,stillCurrent){
+ const owner=api?.ownerUid,db=api?.db;
+ const allowed=()=>!!db&&api.ownerUid===owner&&isAllowedOwner(api.auth.currentUser,owner)&&stillCurrent()&&!document.hidden&&navigator.onLine;
+ if(!allowed())return 'cancelled';
+ const allocation=makeAllocation();
+ let reason='cancelled';
+ try{
+  const result=await runTransaction(ref(db,'widgetProjection'),existing=>{
+   if(!allowed()){reason='cancelled';return undefined;}
+   const choice=chooseWidgetProjection(existing,candidate,serverTimestamp(),allocation);reason=choice.reason;return choice.value;
+  },{applyLocally:false});
+  return result.committed?'write':reason==='write'?'cancelled':reason;
+ }catch(e){return /permission.denied|permission_denied|permission-denied/i.test(String(e?.code??e?.message??e))?'denied':'unavailable';}
+}
+// /.info/serverTimeOffset is Firebase client metadata. Only read it once per
+// foreground connection via its listener; no separate server-data query.
+export async function widgetServerOffset(api,stillCurrent){
+ if(!api?.db||!isAllowedOwner(api.auth?.currentUser,api.ownerUid)||!stillCurrent()||document.hidden||!navigator.onLine)throw Error('widget clock unavailable');
+ let off=()=>{},timer;
+ try{return await new Promise((resolve,reject)=>{
+  timer=setTimeout(()=>reject(Error('widget clock timeout')),4000);
+  off=onValue(ref(api.db,'.info/serverTimeOffset'),snap=>{
+   const offset=snap.val();
+   if(!stillCurrent()||typeof offset!=='number'||!Number.isFinite(offset))reject(Error('widget clock unavailable'));else resolve(offset);
+  },()=>reject(Error('widget clock unavailable')),{onlyOnce:true});
+ });}finally{off();clearTimeout(timer);}
+}
+// Optional owner-only projection. The dedicated Rules must authorize this path.
+// Permission failures must never be routed into ordinary task-sync invalidation.
+export async function publishWidgetSummary(api,candidate,stillCurrent){
+ const owner=api?.ownerUid,db=api?.db;
+ const allowed=()=>!!db&&api.ownerUid===owner&&isAllowedOwner(api.auth.currentUser,owner)&&stillCurrent()&&!document.hidden&&navigator.onLine;
+ if(!allowed())return 'cancelled';
+ let reason='cancelled';
+ try{
+  const result=await runTransaction(ref(db,'widgetSummary'),existing=>{
+   if(!allowed()){reason='cancelled';return undefined;}
+   const choice=chooseWidgetPublication(existing,candidate,serverTimestamp());reason=choice.reason;return choice.value;
+  },{applyLocally:false});
+  return result.committed?'write':reason==='write'?'cancelled':reason;
+ }catch(e){return /permission.denied|permission_denied|permission-denied/i.test(String(e?.code??e?.message??e))?'denied':'unavailable';}
+}
+
 export async function connectFirebase(config,ownerUid,options={}){
  const app=initializeApp(config),auth=getAuth(app),sentinel=options.accessMode==='sentinel';const db=ownerUid||sentinel?getDatabase(app):null;if(db)goOffline(db);
  await setPersistence(auth,ownerUid||sentinel?browserLocalPersistence:inMemoryPersistence);

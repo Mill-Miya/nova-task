@@ -1,4 +1,6 @@
 import {encodeWidgetSnapshot} from './widget-snapshot.js';
+import {WidgetPublisher} from './widget-publisher.js';
+import {buildWidgetProjection} from './widget-projection.js';
 import {dueFilter,overdue,sanitizedDiagnostics,canReorderSnapshot,operationGate,dialogViewport} from './ui-helpers.js';
 import {setupKanbanDrag} from './kanban-drag.js';
 import {setupTransferUI} from './transfer-ui.js';
@@ -18,14 +20,20 @@ const editorFlight=operationGate(),moveFlight=operationGate(),quickFlight=operat
 const editorControls=['saveTask','deleteTask','archiveTask','restoreTask','duplicateTask','closeDialog'];
 function editorBusy(value){for(const id of editorControls)$(id).disabled=value;for(const field of $('taskForm').querySelectorAll('input,textarea,select,#addSubtask,.subtask-row button'))field.disabled=value;}
 function moveBusy(value){for(const id of ['moveApply','closeMove','moveStatus','moveBefore'])$(id).disabled=value;}
-const status=text=>{$('syncStatus').textContent=text;updateWidgetAvailability();};
+function widgetAutoContext(){
+ if(mode!=='cloud'||!store||$('workspace').hidden||!isOwner(api?.auth?.currentUser)||!sync?.active||!sync.connected||!sync.ready||document.hidden||!navigator.onLine)return null;
+ return {session,key:session+':'+sync.gen+':'+sync.connectionEpoch,store,api};
+}
+const widgetPublisher=new WidgetPublisher({context:widgetAutoContext,read:c=>c.store.read(),checkAccess:(c,current)=>cloudModule.checkWidgetSummaryAccess(c.api,current),prepareClock:(c,current)=>cloudModule.widgetServerOffset(c.api,current),monotonic:()=>performance.now(),publish:(candidate,current)=>cloudModule.publishWidgetSummary(api,candidate,current),status:text=>{$('widgetAutoStatus').textContent=text;}});
+const projectionPublisher=new WidgetPublisher({context:widgetAutoContext,read:c=>c.store.read(),build:buildWidgetProjection,midnightGuard:0,checkAccess:(c,current)=>cloudModule.checkWidgetProjectionAccess(c.api,current),prepareClock:(c,current)=>cloudModule.widgetServerOffset(c.api,current),monotonic:()=>performance.now(),publish:(candidate,current)=>cloudModule.publishWidgetProjection(api,candidate,current),status:text=>{$('widgetActionStatus').textContent=text.replaceAll('自動集計','操作枠').replaceAll('集計','操作枠');}});
+const status=text=>{$('syncStatus').textContent=text;updateWidgetAvailability();widgetPublisher.signal();projectionPublisher.signal();};
 const notify=text=>{const demo=text==='デモデータです。クラウドへの送信はありません。';$('notice').dataset.kind=demo?'demo':'notice';$('notice').textContent=text;$('notice').hidden=!text;};
 const gate=text=>$('gateMessage').textContent=text;
 function options(select,values){select.replaceChildren(...values.map(v=>{const n=elt('option','',v);n.value=v;return n;}));}
 options($('taskStatus'),STATUSES);options($('priority'),PRIORITIES);options($('moveStatus'),STATUSES);options($('laneJump'),['',...STATUSES]);$('laneJump').firstChild.textContent='選択してください';for(const v of STATUSES){const b=elt('div','',v);b.dataset.dropStatus=v;$('touchDropBar').append(b);}options($('priorityFilter'),['',...PRIORITIES]);$('priorityFilter').firstChild.textContent='すべて';
 function clearSession(){
  editorFlight.reset();moveFlight.reset();quickFlight.reset();$('quickSubmit').disabled=false;dashboardBusy.clear();editorBusy(false);moveBusy(false);selectMobileLane('To Do');closeMobileMenu();setFilterDisclosure(false);clearWidgetExport();
- ++session;touchDrag.cancel();dragId=null;moveSnapshot=null;editorOrigin=null;moveOrigin=null;diagnosticText='';$('diagnosticsOutput').textContent='';$('diagnosticsCopy').disabled=true;$('diagnosticsStatus').textContent='';if($('moveDialog').open)$('moveDialog').close();sync?.stop();sync=null;store?.close();store=null;mode=null;state=blankState();editing=null;
+ widgetPublisher.reset();projectionPublisher.reset();++session;touchDrag.cancel();dragId=null;moveSnapshot=null;editorOrigin=null;moveOrigin=null;diagnosticText='';$('diagnosticsOutput').textContent='';$('diagnosticsCopy').disabled=true;$('diagnosticsStatus').textContent='';if($('moveDialog').open)$('moveDialog').close();sync?.stop();sync=null;store?.close();store=null;mode=null;state=blankState();editing=null;
  if($('taskDialog').open)$('taskDialog').close();
  $('workspace').hidden=true;$('gate').hidden=false;$('logout').hidden=true;$('board').replaceChildren();$('conflictList').replaceChildren();$('metrics').replaceChildren();$('categoryFilter').replaceChildren();$('categories').replaceChildren();
  for(const id of ['title','notes','category','tags','due','dueTime','relatedURL','relatedURLs','search','quickTitle','newCategory'])$(id).value='';notify('');$('formError').textContent='';$('quickCategory').replaceChildren();$('tagFilter').replaceChildren();for(const id of ['dashboardLists','categoryProgress','categoryItems','subtasks','safeLink','taskTimestamps'])$(id).replaceChildren();scope='dashboard';view=phoneLayout.matches?'list':'kanban';month=new Date();mobileStatsOpen=false;mobileMonthGrid=false;$('mobileStatsToggle').setAttribute('aria-expanded','false');transfer.clear();$('transferCenter').hidden=true;for(const id of ['priorityFilter','tagFilter','dueFilter','laneJump'])$(id).value='';$('sortFilter').value='priority';
@@ -44,7 +52,7 @@ async function enter(which){
  render();
  }catch(e){if(g===session){clearSession();gate('ローカル保存を利用できません: '+e.message);status('保存不可');}}
 }
-async function refresh(){if(!store)return;const g=session,seq=++readSeq;try{const next=await store.read();if(g===session&&seq===readSeq){state=next;render();}}catch(e){if(g===session)notify('読み込み失敗: '+e.message);}}
+async function refresh(){if(!store)return;const g=session,seq=++readSeq;try{const next=await store.read();if(g===session&&seq===readSeq){state=next;render();widgetPublisher.signal();projectionPublisher.signal();}}catch(e){if(g===session)notify('読み込み失敗: '+e.message);}}
 function titledOption(value,label=value){const n=elt('option','',label);n.value=value;return n;}
 function refreshOptions(select,values,all=false){const old=select.value;select.replaceChildren(...(all?[titledOption('','すべて')]:[]),...values.map(v=>titledOption(v)));if([...select.options].some(o=>o.value===old))select.value=old;}
 const supportsCategorySync=typeof categoryModel.stageCategory==='function';
@@ -276,9 +284,9 @@ $('infoDialog').addEventListener('close',clearWidgetExport);
 $('appInfo').onclick=()=>{clearWidgetExport();$('widgetExport').hidden=!widgetOwnerAllowed();$('infoDialog').showModal();updateWidgetAvailability();showUpdateState();updateDiagnostics();$('closeInfo').focus();};$('closeInfo').onclick=()=>$('infoDialog').close();$('diagnosticsRefresh').onclick=updateDiagnostics;$('diagnosticsCopy').onclick=async()=>{if(!diagnosticText||mode!=='cloud'||!isOwner(api?.auth?.currentUser))return;const g=session;try{await navigator.clipboard.writeText(diagnosticText);if(g===session)$('diagnosticsStatus').textContent='集計値だけをコピーしました。';}catch{if(g===session)$('diagnosticsStatus').textContent='コピーできませんでした。表示されている集計を手動で確認してください。';}};
 $('checkUpdate').onclick=async()=>{if(!swRegistration||!navigator.onLine){$('updateStatus').textContent='更新確認にはオンライン状態とService Worker登録が必要です。';return;}$('checkUpdate').disabled=true;try{await swRegistration.update();showUpdateState();}catch{$('updateStatus').textContent='更新確認に失敗しました。接続を確認して後で再試行してください。';}finally{$('checkUpdate').disabled=false;}};
 $('reloadApp').onclick=()=>{if(confirm('アプリを再読込しますか？ 保存済み・未送信データは消去しません。未保存の編集は先に保存してください。'))location.reload();};
-document.addEventListener('visibilitychange',()=>{if(document.hidden){touchDrag.cancel();dragId=null;sync?.stop();}else {refresh();sync?.refresh();}});
-window.addEventListener('pagehide',()=>{touchDrag.cancel();dragId=null;sync?.stop();});window.addEventListener('pageshow',()=>{if(!document.hidden){refresh();sync?.refresh();}});
-window.addEventListener('offline',()=>sync?.stop());window.addEventListener('online',()=>{if(!document.hidden){refresh();sync?.refresh();}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){widgetPublisher.pause();projectionPublisher.pause();touchDrag.cancel();dragId=null;sync?.stop();}else {refresh();sync?.refresh();}});
+window.addEventListener('pagehide',()=>{widgetPublisher.pause();projectionPublisher.pause();touchDrag.cancel();dragId=null;sync?.stop();});window.addEventListener('pageshow',()=>{if(!document.hidden){refresh();sync?.refresh();}});
+window.addEventListener('offline',()=>{widgetPublisher.pause();projectionPublisher.pause();sync?.stop();});window.addEventListener('online',()=>{if(!document.hidden){refresh();sync?.refresh();}});
 if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js',{scope:'./'}).then(r=>{swRegistration=r;showUpdateState();r.addEventListener('updatefound',()=>{showUpdateState();const worker=r.installing;worker?.addEventListener('statechange',()=>{if(worker.state==='redundant')$('updateStatus').textContent='更新版を準備できなかったため、現在の版を維持します。時間をおいて再試行してください。';else showUpdateState();});});}).catch(()=>showUpdateState());
 
 function updateDialogViewport(){const vv=window.visualViewport,root=document.documentElement,m=dialogViewport({height:vv?.height,offsetTop:vv?.offsetTop,scale:vv?.scale,layoutHeight:window.innerHeight});if(!m){root.style.removeProperty('--nova-visible-height');root.style.removeProperty('--nova-visible-top');delete root.dataset.softKeyboard;return;}root.style.setProperty('--nova-visible-height',m.height+'px');root.style.setProperty('--nova-visible-top',m.top+'px');root.dataset.softKeyboard=String(m.keyboard);}
