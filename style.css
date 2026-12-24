@@ -209,3 +209,149 @@ body{background:radial-gradient(ellipse at 65% 0%,var(--gradient) 0%,var(--bg) 5
  .calendar-controls .ghost{padding-left:3px;padding-right:3px;font-size:13px}
  .calendar-controls #mobileCalendarMode{padding:4px;font-size:13px;white-space:nowrap}
 }
+
+/* Unified N.O.V.A. visual system — review candidate.
+   All view, editing, sync and access logic remain unchanged. */
+:root{
+ --bg:#10151d;--panel:#171e28;--surface:#202a36;--field:#111820;
+ --card:#1c2632;--lane:#141c25;--top:#151c25;--line:#354353;
+ --muted:#aab8c7;--text:#edf3f9;--blue:#70cfff;--orange:#f29d50;
+ --danger:#ffaaa8;--accent-text:#0d2634;--radius:9px;
+ --selected:#1c3548;--selected-line:#4c87aa;--focus:#70cfff;
+ --danger-bg:#35272f;--danger-line:#895762;
+ --p0-bg:#412b35;--p0-fg:#ffc0bb;--p1-bg:#3d3025;--p1-fg:#ffc78e;
+ --p2-bg:#1e384a;--p2-fg:#b0e8ff;--p3-bg:#303a46;--p3-fg:#d5dee7;
+ --done:#85dabb;--shadow:0 12px 34px #0004;
+}
+:root[data-theme="light"]{
+ --bg:#f1f4f7;--panel:#fff;--surface:#edf2f6;--field:#fff;
+ --card:#fff;--lane:#e8edf2;--top:#fff;--line:#ccd6e0;
+ --muted:#4e6276;--text:#172837;--blue:#00668d;--orange:#98500d;
+ --danger:#a1263a;--accent-text:#fff;--radius:9px;
+ --selected:#e0f0f7;--selected-line:#568ca6;--focus:#00668d;
+ --danger-bg:#fff2f1;--danger-line:#c17883;
+ --p0-bg:#fce8e8;--p0-fg:#9d2538;--p1-bg:#fff0db;--p1-fg:#8e4808;
+ --p2-bg:#e0eff7;--p2-fg:#075a7a;--p3-bg:#e8edf3;--p3-fg:#475c72;
+ --done:#216b54;--shadow:0 12px 32px #1d34441c;
+}
+body{background:var(--bg);font-variant-numeric:tabular-nums}
+.top{background:var(--top);min-height:58px}
+.brand{gap:7px}.brand span{letter-spacing:.13em}.brand svg{max-width:112px}
+.version,.eyebrow{letter-spacing:.095em;font-size:10px}
+h1{font-size:clamp(27px,3vw,37px);letter-spacing:-.025em;font-weight:700;line-height:1.25}
+h2{font-size:18px;line-height:1.45;letter-spacing:-.01em}
+h3{font-size:15px;line-height:1.4}
+p{line-height:1.65}a{color:var(--blue);text-underline-offset:3px}
+button,input,select,textarea,dialog,summary,.panel,.metric,.lane,.card,.task-card,.transfer-row,.diagnostics,.notice{border-radius:var(--radius)}
+button{min-height:44px;line-height:1.3}
+button:hover:not(:disabled){filter:none}
+.secondary:hover:not(:disabled),.ghost:hover:not(:disabled),.card:hover:not(:disabled){border-color:var(--selected-line);background:var(--selected)}
+.primary:hover:not(:disabled){filter:brightness(.94)}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+input,textarea,select{border-color:var(--line);font-size:16px;background:var(--field);line-height:1.4}
+input::placeholder,textarea::placeholder{color:var(--muted);opacity:.88}
+input[type=checkbox]{accent-color:var(--blue)}
+label{color:var(--muted);font-weight:550}
+.danger{border-color:var(--danger-line);background:var(--danger-bg);color:var(--danger)}
+.notice{border:1px solid var(--selected-line);background:var(--selected);line-height:1.45}
+.conflicts{border-color:var(--orange)}.conflict .actions{gap:6px}.form-error,#moveError{color:var(--danger)}
+.view-nav button,.segmented button{border-color:transparent}
+.view-nav button[aria-pressed=true],.segmented button[aria-pressed=true],.mobile-lanes button[aria-pressed=true]{background:var(--selected);border-color:var(--selected-line);color:var(--text);font-weight:700}
+.metric b{font-weight:700;line-height:1.12}.metric small{font-weight:550}.metric.urgent b{color:var(--orange)}
+.quick h2,.progress h2,#categorySettings h2{margin:0 0 12px}
+.dash-box h3{margin:0 0 7px}.dash-box .mini-task{line-height:1.4}
+.dash-box .mini-task:hover,.agenda-group .mini-task:hover{color:var(--blue);border-color:transparent}
+.mini-task .mini-title{font-weight:650}.mini-task span{color:var(--muted)}
+.mini-complete{background:var(--surface);border-color:var(--line);color:var(--text)}
+.progress-row progress{height:8px;accent-color:var(--blue)}
+.lane{padding:9px;border-color:var(--line)}
+.lane-head{font-size:12px;letter-spacing:.01em;padding:5px 2px 10px;line-height:1.35}
+.lane-head .count{background:var(--surface);padding:3px 6px;border-radius:5px;font-weight:650}
+.lane[data-status="Done"] .dot{background:var(--done)}
+.task-card{background:var(--card);border-color:var(--line)}
+.task-card .card{background:transparent;border-radius:6px}
+.task-card .card:hover{background:var(--surface)}
+.card strong{font-size:14px;line-height:1.4;font-weight:650}
+.meta{gap:5px;font-size:11px;line-height:1.4}
+.badge{border-radius:5px;padding:3px 6px}
+.badge[data-priority="P0"]{background:var(--p0-bg);color:var(--p0-fg)}
+.badge[data-priority="P1"]{background:var(--p1-bg);color:var(--p1-fg)}
+.badge[data-priority="P2"]{background:var(--p2-bg);color:var(--p2-fg)}
+.badge[data-priority="P3"]{background:var(--p3-bg);color:var(--p3-fg)}
+.task-actions{border-top:1px solid var(--line);padding-top:5px;margin-top:3px}
+.task-actions select{font-size:12px}.task-actions button{border-radius:6px}
+.calendar-controls{padding:0 0 4px}
+.calendar-day{background:var(--panel);border-radius:6px}
+.calendar-day.today{border-color:var(--blue);background:var(--selected)}
+.calendar-day strong{font-weight:700}
+.calendar-day button{background:var(--surface);border:1px solid var(--line);margin-bottom:3px}
+.calendar-day button:hover{background:var(--selected);border-color:var(--selected-line)}
+dialog{box-shadow:var(--shadow);padding:22px}
+dialog::backdrop{background:#0008}
+.dialog-top{gap:12px;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:12px}
+.dialog-top button{min-width:44px;padding:5px;font-size:20px;line-height:1}
+.dialog-actions{gap:8px}.edit-actions{border-top:1px solid var(--line);bottom:-22px}
+.transfer-panel{padding:clamp(16px,2vw,24px);margin-bottom:12px}
+.transfer-panel h3,#infoDialog h3{margin-top:22px;padding-top:12px;border-top:1px solid var(--line)}
+.transfer-panel textarea,.diagnostics{font-size:13px;line-height:1.5}
+.transfer-row{background:var(--surface)}#infoDialog #widgetExport h3{color:var(--text)}
+footer{font-size:10px;letter-spacing:.055em}
+@media(min-width:1100px){
+ main{padding:24px clamp(18px,2vw,32px)}
+ #workspace{gap:22px;grid-template-columns:178px minmax(0,1fr)}
+ #workspaceNav{position:sticky;top:80px;padding:8px;gap:3px;border-radius:9px}
+ #workspaceNav button{padding:10px 10px}
+ .side-label{padding:10px 8px 4px}
+ .metrics{gap:9px}.metric{padding:12px}
+ .quick,.progress{padding:16px}
+ .dash-grid{gap:10px}.dash-box{padding:14px}
+}
+@media(min-width:1440px){#workspace{grid-template-columns:190px minmax(0,1fr)}}
+@media(max-width:760px){
+ /* Flat mobile workspace: only full-sized surfaces where interaction requires them. */
+ :root{--mobile-page:var(--panel)}
+ body,.top{background:var(--mobile-page)}
+ .top{min-height:53px;padding-top:max(6px,env(safe-area-inset-top))}
+ .top .brand svg{width:81px;height:31px}.top #appInfo{min-width:44px;min-height:44px}
+ main{padding:10px 14px 20px}
+ .heading h1{font-size:28px;line-height:1.22;letter-spacing:-.02em}
+ .heading #dateText{margin:4px 0 8px}
+ #dashboardContent #dashboardLists{gap:10px}
+ .dash-box h3,.agenda-group h3{font-size:13px;margin:10px 0 4px;padding:0 0 7px}
+ .mini-task-row{min-height:55px;gap:4px}
+ .mini-task-row .mini-title,.board.list-mode .card strong{font-size:15px;line-height:1.4}
+ .mini-task-row .mini-complete::before,.board.list-mode .task-actions button[data-action=complete]::before{width:22px;height:22px}
+ .board.list-mode .task-actions{border-top:0;margin:0}
+ .board.list-mode .task-card{min-height:58px}
+ .board.list-mode .task-card .card:hover{background:transparent}
+ #mobileTools:not([hidden]),#mobileStatsToggle{font-weight:650;text-decoration:none}
+ .mobile-lanes{gap:6px}.mobile-lanes button{border-color:var(--line);min-height:44px}
+ .lane.mobile-current{padding:10px;border-radius:9px}
+ .mobile-nav{padding-top:6px;padding-bottom:max(6px,env(safe-area-inset-bottom))}
+ .mobile-nav button[aria-pressed=true]:not(#mobileAdd),.mobile-nav button.selected:not(#mobileAdd){background:var(--selected);border-radius:8px;text-decoration:none;color:var(--blue)}
+ .mobile-nav #mobileAdd{border-radius:9px}
+ #workspaceNav.mobile-open{box-shadow:var(--shadow);border-radius:9px}
+ #workspaceNav button[aria-pressed=true]{background:var(--selected);padding-left:10px;border-radius:6px}
+ #workspaceNav .more-heading{letter-spacing:.04em}
+ #taskDialog{padding:18px;border-radius:12px}
+ dialog{padding:18px;border-radius:12px}
+ dialog .dialog-top{margin-bottom:10px}
+ #taskDialog #title{border-radius:8px}
+ #mobileEssentials>summary,#editorDetails>summary{color:var(--text);font-weight:650}
+ .edit-actions{bottom:-18px;padding-top:9px}
+ #taskForm label{margin:9px 0}
+ .calendar-controls{gap:4px}.calendar-controls .ghost{min-width:44px}
+ .month-overview .calendar-day{padding:3px 2px}
+ .transfer-panel{padding:14px}.transfer-panel h2{font-size:17px}
+ .transfer-panel .eyebrow{font-size:10px}
+}
+@media(max-width:350px){
+ main{padding-left:10px;padding-right:10px}
+ .calendar-controls .ghost{padding-left:2px;padding-right:2px}
+ .calendar-controls strong{font-size:13px}
+}
+/* Medium-wide desktop: use one filter row when 6 fields safely fit. */
+@media(min-width:1280px){
+ #workspaceContent .filters{grid-template-columns:minmax(150px,1.55fr) repeat(5,minmax(100px,1fr))}
+ #workspaceContent .filters>label:first-child{grid-column:auto}
+}
