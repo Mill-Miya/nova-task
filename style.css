@@ -393,3 +393,27 @@ footer{font-size:10px;letter-spacing:.055em}
  #taskForm #mobileTaskManagement .actions button{min-height:44px;font-size:12px}
  #taskForm #mobileTaskManagement{padding:8px 0 4px;border-top:1px solid var(--line)}
 }
+
+/* v0.7.6: compact numeric month/day with explicit year interpretation. */
+#dueWrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(105px,1fr);gap:0 8px;min-width:0;align-items:end;grid-column:1/-1}
+#dueWrap label{margin:8px 0 0;min-width:0}
+#dueWrap #duePreview{grid-column:1/-1;margin:5px 0 4px;font-size:12px;min-height:18px}
+#dueWrap #dueMMDD{font-variant-numeric:tabular-nums;letter-spacing:.04em}
+#dueWrap #dueYear{font-size:14px;padding:8px 6px;min-width:0}
+#dueWrap #duePreview.form-error{color:var(--danger)}
+.conflict-title{display:block;font-size:15px;overflow-wrap:anywhere}
+.conflict-reason{overflow-wrap:anywhere}
+.conflict-actions{margin:8px 0;display:flex;gap:6px;flex-wrap:wrap}
+.conflict-actions button{font-size:12px;min-height:44px;white-space:normal;text-align:center}
+.conflict-details{border-top:1px solid var(--line);margin-top:8px;padding-top:6px}
+.conflict-details summary{cursor:pointer;font-size:12px;color:var(--muted);min-height:44px;padding:10px 0}
+.conflict-details pre{max-height:260px;overflow:auto;padding:8px;background:var(--surface);border-radius:6px}
+@media(max-width:760px){
+ #taskForm>#dueWrap{display:grid;margin:8px 0 9px;grid-template-columns:minmax(0,1fr) minmax(105px,1fr)}
+ #taskForm>#dueWrap label{margin:0}
+ .conflicts{padding:12px;margin:8px 0 12px}
+ .conflicts h2{font-size:16px}
+ .conflicts p{font-size:12px}
+ .conflict-actions{display:grid;grid-template-columns:minmax(0,1fr)}
+ .conflict-details summary{min-height:44px}
+}

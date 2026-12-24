@@ -13,3 +13,19 @@ export function operationGate(){let active=null;return {get busy(){return active
 // Visual viewport can shrink without the layout viewport (iOS keyboard). Ignore
 // zoomed/pinched state, which should not be misidentified as a keyboard.
 export function dialogViewport({height,offsetTop,scale=1,layoutHeight}={}){if(![height,offsetTop,scale,layoutHeight].every(Number.isFinite)||height<80||height>layoutHeight+2||offsetTop<0||layoutHeight<80||Math.abs(scale-1)>.02)return null;return {height:Math.floor(height),top:Math.floor(offsetTop),keyboard:layoutHeight-height>120};}
+
+// Resolve a local calendar day without allowing Date rollover. The reference
+// day is held for the editor session so a midnight change cannot alter a preview.
+export function resolveMMDD(text,choice,referenceDay,original=''){
+ if(text==='')return {iso:'',error:''};
+ if(!/^\d{4}$/.test(text))return {iso:'',error:'月日を4桁で入力してください（例：0105）。'};
+ const y=Number(referenceDay.slice(0,4)),m=Number(text.slice(0,2)),d=Number(text.slice(2));
+ const leap=n=>n%4===0&&(n%100!==0||n%400===0);
+ const make=n=>{const days=[31,leap(n)?29:28,31,30,31,30,31,31,30,31,30,31];return m>=1&&m<=12&&d>=1&&d<=days[m-1]?String(n).padStart(4,'0')+'-'+text.slice(0,2)+'-'+text.slice(2):'';};
+ let iso='';
+ if(choice==='original'&&original.slice(5).replace('-','')===text)iso=original;
+ else if(choice==='current')iso=make(y);
+ else if(choice==='next')iso=make(y+1);
+ else if(choice==='auto'){const thisYear=make(y);iso=thisYear&&thisYear>=referenceDay?thisYear:make(y+1);}
+ return iso?{iso,error:''}:{iso:'',error:'選択した年に存在しない日付です。'};
+}
