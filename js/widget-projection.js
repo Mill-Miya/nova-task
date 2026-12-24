@@ -34,9 +34,9 @@ export async function buildWidgetProjection(state,now=Date.now(),hash=sha){
   if(!t||t.id!==id||!int(t.rev,1)||!int(revSum+t.rev)||!int(t.updatedAt,1)||typeof t.deleted!=='boolean'||!STATUSES.includes(t.status)||!validTitle(t.title))throw Error('projection invalid source');
   revSum+=t.rev;sourceUpdatedAt=Math.max(sourceUpdatedAt,t.updatedAt);
   vector.push([id,t.rev,t.updatedAt,t.deleted,t.archived===true,t.trashed===true,t.status,t.title,t.priority,t.due,t.dueTime??'',t.schemaVersion??1,Object.hasOwn(t,'passSource'),Object.hasOwn(t,'relatedUrls')]);
-  if(UUID.test(id)&&!t.deleted&&!t.archived&&!t.trashed&&t.status!=='Done'&&t.schemaVersion===2&&!Object.hasOwn(t,'passSource')&&!Object.hasOwn(t,'relatedUrls')&&int(t.rev+4))eligible.push({id,title:t.title,status:t.status,baseRev:t.rev,priority:t.priority,due:t.due||'9999',dueTime:t.dueTime||'23:59'});
+  if(UUID.test(id)&&!t.deleted&&!t.archived&&!t.trashed&&t.status!=='Done'&&t.schemaVersion===2&&!Object.hasOwn(t,'passSource')&&!Object.hasOwn(t,'relatedUrls')&&int(t.rev+4))eligible.push({id,title:t.title,status:t.status,baseRev:t.rev,due:t.due||'9999',dueTime:t.dueTime||'23:59'});
  }
- eligible.sort((a,b)=>cmp(a.priority,b.priority)||cmp(a.due,b.due)||cmp(a.dueTime,b.dueTime)||cmp(a.id,b.id));
+ eligible.sort((a,b)=>cmp(a.due,b.due)||cmp(a.dueTime,b.dueTime)||cmp(a.id,b.id));
  const source=eligible.slice(0,MAX_TASKS).map(({id,title,status,baseRev})=>({id,title,status,baseRev}));
  const control={revSum,sourceUpdatedAt,recordCount:entries.length,fingerprint:await hash(vector)};
  if(!validControl(control)||sourceUpdatedAt>now+300000)throw Error('projection source invalid');

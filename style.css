@@ -355,3 +355,24 @@ footer{font-size:10px;letter-spacing:.055em}
  #workspaceContent .filters{grid-template-columns:minmax(150px,1.55fr) repeat(5,minmax(100px,1fr))}
  #workspaceContent .filters>label:first-child{grid-column:auto}
 }
+
+/* v0.7.4: intrinsic input sizing and no-overlap mobile task editor. */
+#taskForm,#taskForm label,#taskForm .grid2,#mobileOptionalFields{min-width:0;max-width:100%}
+#taskForm .grid2{grid-template-columns:repeat(2,minmax(0,1fr))}
+#taskForm input:not([type=checkbox]),#taskForm select,#taskForm textarea{display:block;min-inline-size:0;inline-size:100%;max-inline-size:100%;box-sizing:border-box}
+#taskForm input[type=date],#taskForm input[type=time]{min-width:0;width:100%;max-width:100%;-webkit-appearance:none;appearance:none;text-align:left}
+#taskForm input::-webkit-date-and-time-value{min-width:0;text-align:left;margin:0}
+#taskForm input::-webkit-datetime-edit{min-width:0;max-width:100%;padding:0}
+.tag-suggestions{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px;min-width:0}
+.tag-suggestions .tag-chip{min-height:44px;padding:6px 12px;font-size:13px;color:var(--text)}
+.tag-suggestions .tag-chip[aria-pressed=true]{background:var(--selected);border-color:var(--selected-line);font-weight:700}
+.tag-suggestions .tag-chip[aria-pressed=true]::before{content:'✓ ';color:var(--blue)}
+@media(min-width:1280px){#workspaceContent .filters{grid-template-columns:minmax(150px,1.55fr) repeat(4,minmax(100px,1fr))}}
+@media(max-width:760px){
+ #taskDialog[open]{max-width:calc(100% - 24px);overflow-x:hidden}
+ #taskForm .grid2{grid-template-columns:minmax(0,1fr);gap:0}
+ #taskForm #dueWrap,#taskForm #dueTimeWrap{grid-column:1/-1;min-width:0}
+ #taskForm .edit-actions{position:static;padding:12px 0 max(8px,env(safe-area-inset-bottom));margin-top:10px;flex-wrap:wrap}
+ #taskForm .edit-actions #saveTask{margin-left:auto}
+ #taskForm input[type=date],#taskForm input[type=time]{min-height:44px}
+}

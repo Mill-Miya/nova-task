@@ -38,7 +38,7 @@ export function filterTasks(tasks,{scope='active',category='',priority='',tag=''
  list=list.filter(t=>(!category||t.category===category)&&(!priority||t.priority===priority)&&(!tag||String(t.tags??'').split(', ').includes(tag))&&(!q||[t.title,t.notes,t.category,t.tags,t.url,t.relatedUrls,...decodeSubtasks(t.subtasks).map(x=>x.title)].some(x=>String(x??'').toLocaleLowerCase().includes(q))));
  const due=t=>t.due?t.due+'T'+(t.dueTime||'23:59'):'9999';
  const byPriority=(a,b)=>a.priority.localeCompare(b.priority)||due(a).localeCompare(due(b));
- const comparators={priority:byPriority,due:(a,b)=>due(a).localeCompare(due(b))||byPriority(a,b),updated:(a,b)=>(b.updatedAt??0)-(a.updatedAt??0),manual:(a,b)=>(a.order??0)-(b.order??0)||byPriority(a,b)};
+ const comparators={dueNeutral:(a,b)=>due(a).localeCompare(due(b)),manualNeutral:(a,b)=>(a.order??0)-(b.order??0)||due(a).localeCompare(due(b)),priority:byPriority,due:(a,b)=>due(a).localeCompare(due(b))||byPriority(a,b),updated:(a,b)=>(b.updatedAt??0)-(a.updatedAt??0),manual:(a,b)=>(a.order??0)-(b.order??0)||byPriority(a,b)};
  return list.sort((a,b)=>(comparators[sort]??byPriority)(a,b)||a.title.localeCompare(b.title)||a.id.localeCompare(b.id));
 }
 export function dashboardStats(tasks,now=new Date()){
