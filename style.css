@@ -82,3 +82,130 @@ body{background:radial-gradient(ellipse at 65% 0%,var(--gradient) 0%,var(--bg) 5
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
 
 @media(min-width:1100px){.metrics{grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}.metric{padding:10px}.metric b{font-size:26px;margin-top:4px}}
+
+/* v0.7.0 mobile candidate. Desktop layout remains unchanged. */
+.mobile-only{display:none}#editorDetails,#viewDetails{display:contents}#editorDetails>summary,#viewDetails>summary{display:none}#mobileOptionalFields:empty{display:none}
+@media(max-width:760px){
+ .mobile-only:not([hidden]){display:block}
+ .top{min-height:0;padding:7px max(12px,env(safe-area-inset-left));flex-wrap:nowrap;gap:6px}
+ .top .brand svg{width:77px;height:32px}.top .brand span{font-size:11px;letter-spacing:.07em}.top .status{font-size:11px;max-width:115px;text-align:right;line-height:1.3;overflow-wrap:anywhere}.top #appInfo{font-size:12px;min-width:44px;padding:6px;order:2}.top .spacer{flex:1}.top #theme,.top #logout{display:none}.top .version{display:none}
+ .heading h1{font-size:24px;margin:4px 0 0}.heading #mode{font-size:10px;letter-spacing:.08em}.heading #dateText{margin:2px 0 5px;font-size:12px}.notice{padding:6px 10px;font-size:12px;margin:4px 0 8px}main{padding-top:10px}
+ .daily-summary{font-size:13px;color:var(--muted);margin:6px 0 8px;order:-1}
+ #dashboardContent #dashboardLists{order:1;margin:0 0 8px;gap:7px}.dash-box{padding:10px 12px}.dash-box h3{font-size:15px;margin:0 0 5px}.dash-box .mini-task{font-size:14px;padding:6px 2px}.dash-box[data-mobile-group="0"]{border-color:var(--orange)}
+ #dashboardContent:not(.show-secondary) .dash-box[data-mobile-group="3"],#dashboardContent:not(.show-secondary) .dash-box[data-mobile-group="4"],#dashboardContent:not(.show-secondary) .dash-box[data-mobile-group="5"],#dashboardContent .dash-box.mobile-empty,#dashboardContent:not(.show-secondary) .metrics,#dashboardContent:not(.show-secondary) .quick,#dashboardContent:not(.show-secondary) .progress{display:none!important}
+ #mobileStatsToggle{order:10;background:var(--surface);border:1px solid var(--line);color:var(--muted);min-height:44px;margin:8px 0}
+ #editorDetails,#viewDetails{display:block}
+ #editorDetails{border:1px solid var(--line);border-radius:9px;padding:10px;margin:10px 0}
+ #editorDetails>summary,#viewDetails>summary{display:list-item;cursor:pointer;padding:8px;min-height:44px;font-size:14px;font-weight:600}
+ #viewDetails .segmented{margin-top:6px}.board-heading{align-items:flex-start}.board-heading .eyebrow{display:none}.board-heading h2{font-size:16px}
+ #taskForm label{margin:8px 0}#taskForm #title{min-height:44px}.edit-actions{padding-top:4px;gap:5px}#taskDialog[open] #saveNext:not([hidden]){display:inline-flex}
+ .mobile-nav{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}.mobile-nav button{font-size:12px;padding:5px 2px;min-width:44px}.mobile-nav #mobileAdd{font-size:24px;line-height:1}
+ .board.list-mode .task-card{position:relative;padding:10px 12px;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;margin-bottom:5px}.board.list-mode .task-card .card{padding:0}.board.list-mode .task-actions{padding:0;display:flex;align-items:center}.board.list-mode .task-actions > :not([data-action=complete]):not([data-action=restore]){display:none!important}.mobile-status-label{font-size:11px;color:var(--muted);line-height:1.5}.board.list-mode .task-actions button{min-width:51px;min-height:44px}.board.list-mode .card strong{font-size:14px;margin:3px 0}
+ .board.agenda-mode{display:flex;flex-direction:column;gap:8px}.agenda-group{padding:12px}.agenda-group h3{margin:0 0 8px;font-size:15px}.agenda-group .mini-task{font-size:14px;text-align:left;border:none;background:none;display:flex;flex:1;flex-direction:column;align-items:flex-start;min-width:0;gap:4px;min-height:44px;padding:6px 2px}.agenda-group .mini-task span{font-size:12px;white-space:normal;overflow-wrap:anywhere}.agenda-group .mini-title{overflow-wrap:anywhere}
+ #mobileCalendarMode:not([hidden]){display:inline-flex;min-height:44px}
+ #mobileCategoryConflict:not([hidden]){margin:8px 0;min-height:44px;width:100%}
+ #editorDetails summary:focus-visible,#viewDetails summary:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+}
+
+@media(max-width:760px){
+ body:has(#workspace[hidden]) .top #theme{display:block}
+ .month-overview .calendar-day{min-height:44px;padding:4px 2px;text-align:center}
+ .month-count{font-size:11px;color:var(--blue);white-space:nowrap}
+ .calendar-controls{flex-wrap:wrap;gap:6px}
+ .calendar-controls button{min-height:44px;min-width:44px}
+ .calendar-controls strong{flex:1;text-align:center}
+}
+
+@media(max-width:760px){
+ .top{padding-top:max(7px,env(safe-area-inset-top));padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}
+ #workspaceNav #transferNav{order:-4}#workspaceNav #mobileStatsNav{order:-3}#workspaceNav #mobileKanbanNav{order:-2}#workspaceNav #categoryNav{order:-1}
+}
+
+@media(max-width:760px){
+ #taskViews{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px;align-items:start}
+ #taskViews .board-heading{grid-column:1;margin:0;gap:0;min-width:0}
+ #taskViews .board-heading>div:first-child{display:none}
+ #viewDetails{width:100%;border:1px solid var(--line);background:var(--surface);border-radius:10px}
+ #viewDetails>summary{display:list-item;font-size:12px;text-align:center;padding:12px 7px;line-height:20px}
+ #taskViews .board-heading:has(#viewDetails[open]){grid-column:1/-1}
+ #viewDetails .segmented{padding:0 6px 6px;gap:5px}
+ #taskFilters:not(.expanded){grid-column:2;display:block;margin:0}
+ #taskFilters:not(.expanded)>label{display:none}
+ #taskFilters #toggleFilters{width:100%;background:var(--surface);padding:9px 5px;white-space:normal}
+ #taskFilters.expanded{grid-column:1/-1;margin:0}
+ #taskViews>.filter-summary,#taskViews>.calendar-controls,#taskViews>.mobile-lanes,#taskViews>.board{grid-column:1/-1;margin:0}
+ #taskViews>.filter-summary{min-height:24px;gap:5px}
+ #taskViews #resetFilters:disabled{display:none}
+ #taskViews .filter-summary p{font-size:12px}
+ #taskViews .board.agenda-mode{align-items:stretch}
+ #taskViews .agenda-group{width:100%;min-width:0}
+ #workspaceNav #mobileInfoNav{order:0}#workspaceNav #mobileLogoutNav{order:10}
+}
+
+/* v0.7.0-B minimal mobile: flat lists, 44px completion control, one disclosure. */
+#mobileEssentials{display:contents}#mobileEssentials>summary{display:none}
+@media(max-width:760px){
+ :root{--mobile-page:var(--panel)}
+ body{background:var(--mobile-page)}
+ .top{background:var(--mobile-page);border-bottom:1px solid var(--line)}
+ .top #appInfo{border:none;background:transparent;font-weight:600;color:var(--blue)}
+ main{padding-top:12px}
+ .heading #mode{display:none}.heading h1{font-size:30px;line-height:1.18;letter-spacing:-.025em;margin:0}.heading #dateText{font-size:13px;margin:4px 0 8px}
+ #notice[data-kind="demo"]{font-size:11px;background:transparent;border:0;padding:2px 0;margin:0 0 8px;color:var(--muted)}
+ #mobileDailySummary{display:none!important}
+ #dashboardContent #dashboardLists{gap:12px;margin:0 0 4px}
+ .dash-box{padding:0;border:0;border-radius:0;background:transparent}
+ .dash-box h3,.agenda-group h3{font-size:13px;color:var(--muted);font-weight:700;margin:12px 0 3px;padding:0 0 4px;border-bottom:1px solid var(--line)}
+ .dash-box[data-mobile-group="0"] h3{color:var(--orange)}
+ .dash-box .mini-task,.agenda-group .mini-task{padding:8px 0;gap:3px;line-height:1.45}
+ .mini-task-row{gap:0;min-height:50px;border-bottom:1px solid var(--line)}
+ .mini-task-row .mini-title{font-size:15px;line-height:1.45;font-weight:600}
+ #mobileStatsToggle{align-self:flex-start;border:0;background:transparent;color:var(--blue);padding:10px 0;margin:0;min-height:44px;font-size:14px}
+ .mini-task-row .mini-complete,.board.list-mode .task-actions button[data-action="complete"]{order:-1;flex:none;width:44px;min-width:44px;height:44px;min-height:44px;padding:0;display:grid;place-items:center;color:var(--text);background:transparent;border:0;font-size:0}
+ .mini-task-row .mini-complete::before,.board.list-mode .task-actions button[data-action="complete"]::before{content:"";width:21px;height:21px;box-sizing:border-box;border:1.5px solid var(--muted);border-radius:50%;display:grid;place-items:center;font-size:15px}
+ .mini-task-row .mini-complete[data-completion-state="done"]::before,.board.list-mode .task-actions button[data-action="complete"][data-completion-state="done"]::before{content:"✓";background:var(--blue);border-color:var(--blue);color:var(--accent-text);font-weight:700}
+ .mini-task-row .mini-complete:disabled::before,.board.list-mode .task-actions button:disabled::before{opacity:.55}
+ .board.list-mode .task-card{display:flex;align-items:center;gap:0;padding:0;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;margin:0;min-height:55px}
+ .board.list-mode .task-card .card{flex:1;min-width:0;border:0;border-radius:0;background:transparent;text-align:left;padding:9px 0;min-height:44px}
+ .board.list-mode .task-actions{order:-1;width:44px;min-width:44px;display:flex;margin:0;padding:0}
+ .board.list-mode .task-actions button[data-action="restore"]{font-size:11px;min-width:44px;width:44px;padding:4px}
+ .board.list-mode .card strong{font-size:15px;line-height:1.45;margin:2px 0;overflow-wrap:anywhere}
+ .board.list-mode .meta{gap:6px}
+ #taskViews{display:flex;flex-direction:column;gap:4px;align-items:stretch}
+ #mobileTools:not([hidden]){display:block;color:var(--blue);align-self:flex-start;border:0;background:transparent;min-height:44px;padding:7px 0;font-size:14px}
+ #taskViews:not(.mobile-tools-open)>.board-heading,#taskViews:not(.mobile-tools-open)>#taskFilters{display:none!important}
+ #taskViews.mobile-tools-open #viewDetails{border:0;background:transparent}
+ #taskViews.mobile-tools-open #viewDetails>summary,#taskViews.mobile-tools-open #toggleFilters{display:none}
+ #taskViews.mobile-tools-open #extraFilters{display:grid}
+ #taskViews.mobile-tools-open #taskFilters>label:first-child{display:block}
+ #taskViews>.filter-summary{justify-content:flex-start;margin:0;color:var(--muted)}
+ #taskViews>.filter-summary p{margin:0 0 4px}
+ #taskViews .filter-summary:has(#resetFilters:disabled){display:none}
+ .board.agenda-mode{background:transparent;gap:8px}.agenda-group{background:transparent;border:0;padding:0;border-radius:0}
+ .calendar-controls{margin:0 0 3px;gap:4px}.calendar-controls .ghost{background:transparent;border:0;color:var(--blue);padding:4px 7px}
+ #mobileEssentials,#editorDetails{display:block;border:0;border-radius:0;margin:4px 0;padding:0}
+ #mobileEssentials>summary,#editorDetails>summary{display:list-item;font-size:13px;color:var(--blue);font-weight:600;padding:11px 0;min-height:44px;border-bottom:1px solid var(--line)}
+ #mobileOptionalFields{min-width:0}
+ #taskDialog{padding:16px 18px;border-radius:15px}
+ #taskDialog #title{border-radius:6px}
+ #taskDialog .dialog-top h2{font-size:20px}
+ .edit-actions{display:flex;align-items:center;gap:5px;background:var(--panel);padding-top:8px}
+ #continueAddWrap:not([hidden]){display:flex;align-items:center;gap:6px;font-size:12px;min-height:44px;margin:0;flex:1}
+ #continueAdd{width:20px;min-width:20px;height:20px;min-height:20px;margin:0;accent-color:var(--blue)}
+ #saveTask{min-height:44px;min-width:85px;font-weight:700;margin-left:auto}
+ .edit-actions button:not(#saveTask){font-size:12px}
+ #workspaceNav.mobile-open{padding:10px 15px;gap:0}
+ #workspaceNav .mobile-only.more-heading{font-size:12px;font-weight:700;color:var(--muted);padding:9px 0 4px}
+ #workspaceNav button{border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;padding:10px 0;min-height:44px}
+ #workspaceNav #moreTaskHeading{order:-10}#workspaceNav #transferNav{order:-9}#workspaceNav #mobileKanbanNav{order:-8}#workspaceNav #categoryNav{order:-7}#workspaceNav #mobileStatsNav{order:-6}#workspaceNav #archiveNav{order:-5}#workspaceNav #trashNav{order:-4}#workspaceNav #moreAppHeading{order:0}#workspaceNav #mobileInfoNav{order:1}#workspaceNav #mobileThemeNav{order:2}#workspaceNav #mobileLogoutNav{order:10;color:var(--danger)}
+ .mobile-nav{background:var(--mobile-page);gap:2px}
+ .mobile-nav button:not(#mobileAdd){background:transparent;border:0;border-radius:6px;color:var(--muted)}
+ .mobile-nav button[aria-pressed=true]:not(#mobileAdd),.mobile-nav button.selected:not(#mobileAdd){color:var(--blue);font-weight:750;background:transparent;text-decoration:underline;text-underline-offset:5px}
+ .mobile-nav #mobileAdd{border-radius:12px}
+}
+
+@media(max-width:760px){
+ .calendar-controls strong{white-space:nowrap;flex:0 0 auto;font-size:14px;min-width:0}
+ .calendar-controls .ghost{padding-left:3px;padding-right:3px;font-size:13px}
+ .calendar-controls #mobileCalendarMode{padding:4px;font-size:13px;white-space:nowrap}
+}
