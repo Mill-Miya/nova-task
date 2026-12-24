@@ -417,3 +417,21 @@ footer{font-size:10px;letter-spacing:.055em}
  .conflict-actions{display:grid;grid-template-columns:minmax(0,1fr)}
  .conflict-details summary{min-height:44px}
 }
+
+/* v0.7.7: calendar is opened only by its explicit icon, in normal form flow. */
+#dueWrap,#taskForm>#dueWrap{grid-template-columns:minmax(0,1fr) minmax(82px,1fr) 44px;column-gap:6px;align-items:end}
+#dueWrap .due-calendar-icon{display:grid;place-items:center;width:44px;height:44px;min-width:44px;min-height:44px;padding:0}
+#dueWrap .due-calendar-icon[aria-expanded=true]{border-color:var(--blue);color:var(--blue);background:var(--selected)}
+#dueWrap #dueYear{font-size:14px}
+#dueWrap .due-calendar{grid-column:1/-1;padding:7px 4px;margin:3px 0 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);min-width:0}
+.due-calendar-head{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:0 0 4px}
+.due-calendar-head button{min-width:44px;min-height:44px;padding:0;font-size:21px}
+.due-calendar-head strong{font-size:15px;white-space:nowrap}
+.due-calendar-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;min-width:0}
+.due-calendar-weekday{text-align:center;font-size:11px;color:var(--muted);padding:5px 0}
+.due-calendar-days .due-calendar-day{min-width:0;min-height:44px;padding:0 1px;font-size:13px;background:var(--card);border:1px solid var(--line);border-radius:5px}
+.due-calendar-days .due-calendar-day[aria-current=date]{border-color:var(--blue)}
+.due-calendar-days .due-calendar-day[aria-pressed=true]{background:var(--blue);color:var(--accent-text);font-weight:700}
+.due-calendar-days .due-calendar-day:focus-visible{outline-offset:-2px}
+.due-calendar-close{display:block;margin:7px auto 0;min-height:44px;padding:6px 18px;font-size:13px;color:var(--blue)}
+@media(max-width:350px){#dueWrap label:first-child{font-size:12px}#dueWrap #dueMMDD{letter-spacing:0;padding-left:7px;padding-right:7px}#dueWrap #dueYear{font-size:13px;padding-left:3px;padding-right:2px}}

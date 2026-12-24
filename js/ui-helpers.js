@@ -29,3 +29,15 @@ export function resolveMMDD(text,choice,referenceDay,original=''){
  else if(choice==='auto'){const thisYear=make(y);iso=thisYear&&thisYear>=referenceDay?thisYear:make(y+1);}
  return iso?{iso,error:''}:{iso:'',error:'選択した年に存在しない日付です。'};
 }
+
+// Calendar UI only. Navigation is bounded to the reference year and next year.
+export function deadlineCalendarMonth(year,month){
+ if(!Number.isInteger(year)||year<1000||year>9998||!Number.isInteger(month)||month<1||month>12)return {leading:0,days:[]};
+ const leap=year%4===0&&(year%100!==0||year%400===0),n=[31,leap?29:28,31,30,31,30,31,31,30,31,30,31][month-1];
+ const prefix=String(year)+'-'+String(month).padStart(2,'0')+'-';
+ return {leading:new Date(year,month-1,1,12).getDay(),days:Array.from({length:n},(_,i)=>prefix+String(i+1).padStart(2,'0'))};
+}
+export function deadlineCalendarShift(year,month,delta,referenceYear){
+ const pos=year*12+month-1+delta,min=referenceYear*12,max=(referenceYear+2)*12-1;
+ return pos<min||pos>max?null:{year:Math.floor(pos/12),month:pos%12+1};
+}

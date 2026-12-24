@@ -1,7 +1,7 @@
 import {encodeWidgetSnapshot} from './widget-snapshot.js';
 import {WidgetPublisher} from './widget-publisher.js';
 import {buildWidgetProjection} from './widget-projection.js';
-import {dueFilter,overdue,sanitizedDiagnostics,canReorderSnapshot,operationGate,dialogViewport,resolveMMDD} from './ui-helpers.js';
+import {dueFilter,overdue,sanitizedDiagnostics,canReorderSnapshot,operationGate,dialogViewport,resolveMMDD,deadlineCalendarMonth,deadlineCalendarShift} from './ui-helpers.js';
 import {setupKanbanDrag} from './kanban-drag.js';
 import {setupTransferUI} from './transfer-ui.js';
 import {prepareBatchRestore} from './backup.js';
@@ -18,7 +18,7 @@ const phoneLayout=matchMedia('(max-width:760px)');
 let scope='dashboard',view='kanban',month=new Date(),dragId=null,authCheck=0,moveSnapshot=null,editorOrigin=null,moveOrigin=null,diagnosticText='',swRegistration=null;
 const editorFlight=operationGate(),moveFlight=operationGate(),quickFlight=operationGate(),dashboardBusy=new Set();
 const editorControls=['saveTask','deleteTask','archiveTask','restoreTask','duplicateTask','closeDialog'];
-function editorBusy(value){for(const id of editorControls)$(id).disabled=value;for(const field of $('taskForm').querySelectorAll('input,textarea,select,#addSubtask,.subtask-row button,.tag-chip'))field.disabled=value;}
+function editorBusy(value){if(value)closeDueCalendar(false);$('dueCalendarToggle').disabled=value;for(const id of editorControls)$(id).disabled=value;for(const field of $('taskForm').querySelectorAll('input,textarea,select,#addSubtask,.subtask-row button,.tag-chip'))field.disabled=value;}
 function moveBusy(value){for(const id of ['moveApply','closeMove','moveStatus','moveBefore'])$(id).disabled=value;}
 function widgetAutoContext(){
  if(mode!=='cloud'||!store||$('workspace').hidden||!isOwner(api?.auth?.currentUser)||!sync?.active||!sync.connected||!sync.ready||document.hidden||!navigator.onLine)return null;
@@ -242,10 +242,10 @@ function renderTagSuggestions(){const selected=new Set(tagValues());$('tagSugges
 $('tags').oninput=renderTagSuggestions;
 let dueReference='',dueOriginal='',dueYearExplicit=false;
 function initDueEditor(original){
- dueReference=today();dueOriginal=original;dueYearExplicit=false;
+ closeDueCalendar(false);dueReference=today();dueOriginal=original;dueYearExplicit=false;
  const y=Number(dueReference.slice(0,4)),select=$('dueYear');
- select.replaceChildren(titledOption('auto','自動（次回）'),titledOption('current',String(y)+'年'),titledOption('next',String(y+1)+'年'));
- if(original){select.append(titledOption('original','元の'+original.slice(0,4)+'年'));select.value='original';}
+ select.replaceChildren(titledOption('auto','自動'),titledOption('current',String(y)+'年'),titledOption('next',String(y+1)+'年'));
+ if(original){select.append(titledOption('original','元の年'));select.value='original';}
  else select.value='auto';
  $('dueMMDD').value=original?original.slice(5).replace('-',''):'';
  updateDueEditor();
@@ -260,8 +260,49 @@ function updateDueEditor(){
  $('duePreview').classList.toggle('form-error',!!result.error);
  return result;
 }
-$('dueMMDD').addEventListener('input',()=>{const input=$('dueMMDD');input.value=input.value.replace(/[０-９]/g,c=>String(c.charCodeAt(0)-65296));updateDueEditor();});
-$('dueYear').addEventListener('change',()=>{dueYearExplicit=$('dueYear').value!=='original';updateDueEditor();});
+$('dueMMDD').addEventListener('input',()=>{const input=$('dueMMDD');input.value=input.value.replace(/[０-９]/g,c=>String(c.charCodeAt(0)-65296));closeDueCalendar(false);updateDueEditor();});
+$('dueYear').addEventListener('change',()=>{dueYearExplicit=$('dueYear').value!=='original';closeDueCalendar(false);updateDueEditor();});
+
+let dueCalYear=0,dueCalMonth=0;
+function closeDueCalendar(focus=true){
+ const panel=$('dueCalendar'),wasOpen=!panel.hidden;panel.hidden=true;$('dueCalendarToggle').setAttribute('aria-expanded','false');
+ if(wasOpen&&focus)$('dueCalendarToggle').focus({preventScroll:true});
+}
+function renderDueCalendar(focusDay=false){
+ const selected=$('due').value,referenceYear=Number(dueReference.slice(0,4)),data=deadlineCalendarMonth(dueCalYear,dueCalMonth);
+ $('dueCalendarMonth').textContent=dueCalYear+'年 '+dueCalMonth+'月';
+ $('dueCalendarPrev').disabled=!deadlineCalendarShift(dueCalYear,dueCalMonth,-1,referenceYear);
+ $('dueCalendarNext').disabled=!deadlineCalendarShift(dueCalYear,dueCalMonth,1,referenceYear);
+ const days=$('dueCalendarDays'),head=['日','月','火','水','木','金','土'].map(d=>{const n=elt('span','due-calendar-weekday',d);n.setAttribute('aria-hidden','true');return n;});
+ const blanks=Array.from({length:data.leading},()=>{const n=elt('span','due-calendar-blank');n.setAttribute('aria-hidden','true');return n;});
+ const preferred=data.days.includes(selected)?selected:data.days.includes(dueReference)?dueReference:data.days[0];
+ const buttons=data.days.map(iso=>{
+  const b=elt('button','ghost due-calendar-day',String(Number(iso.slice(8))));b.type='button';b.dataset.date=iso;
+  b.setAttribute('aria-label',iso.replaceAll('-','/'));b.setAttribute('aria-pressed',String(iso===selected));if(iso===dueReference)b.setAttribute('aria-current','date');
+  b.tabIndex=iso===preferred?0:-1;
+  b.onclick=()=>{if(editorFlight.busy||$('dueCalendar').hidden)return;const y=Number(iso.slice(0,4));if(y<referenceYear||y>referenceYear+1)return;
+   $('dueMMDD').value=iso.slice(5).replace('-','');dueYearExplicit=true;$('dueYear').value=y===referenceYear?'current':'next';updateDueEditor();closeDueCalendar();};
+  b.onkeydown=e=>{const delta={ArrowLeft:-1,ArrowRight:1,ArrowUp:-7,ArrowDown:7}[e.key];if(delta===undefined)return;e.preventDefault();const all=[...days.querySelectorAll('button[data-date]')],target=all[all.indexOf(b)+delta];if(target){for(const item of all)item.tabIndex=item===target?0:-1;target.focus();}};
+  return b;
+ });
+ days.replaceChildren(...head,...blanks,...buttons);
+ if(focusDay)buttons.find(b=>b.tabIndex===0)?.focus();
+}
+function shiftDueCalendar(delta){
+ const moved=deadlineCalendarShift(dueCalYear,dueCalMonth,delta,Number(dueReference.slice(0,4)));if(!moved)return;
+ dueCalYear=moved.year;dueCalMonth=moved.month;renderDueCalendar();
+ // A boundary may disable the currently focused nav button; move focus to month day then.
+ if(document.activeElement===document.body||document.activeElement?.disabled)$('dueCalendarDays').querySelector('[tabindex="0"]')?.focus();
+}
+$('dueCalendarToggle').onclick=()=>{
+ if(editorFlight.busy)return;
+ if(!$('dueCalendar').hidden){closeDueCalendar();return;}
+ const refYear=Number(dueReference.slice(0,4)),selected=$('due').value,y=Number(selected.slice(0,4)),start=y>=refYear&&y<=refYear+1?selected:dueReference;
+ dueCalYear=Number(start.slice(0,4));dueCalMonth=Number(start.slice(5,7));
+ $('dueCalendar').hidden=false;$('dueCalendarToggle').setAttribute('aria-expanded','true');renderDueCalendar(true);
+};
+$('dueCalendarPrev').onclick=()=>shiftDueCalendar(-1);$('dueCalendarNext').onclick=()=>shiftDueCalendar(1);$('dueCalendarClose').onclick=()=>closeDueCalendar();
+$('taskDialog').addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('dueCalendar').hidden){e.preventDefault();e.stopPropagation();closeDueCalendar();}},true);
 
 function editorSnapshot(){return JSON.stringify([...$('taskForm').querySelectorAll('input:not(#continueAdd),textarea,select')].map(el=>[el.id||el.type,el.type==='checkbox'?el.checked:el.value]));}
 function canCloseEditor(){return !editorFlight.busy&&(!phoneLayout.matches||editorSnapshot()===mobileEditorSnapshot||confirm('未保存の編集を閉じますか？'));}
@@ -285,7 +326,7 @@ $('closeMove').onclick=()=>{if(!moveFlight.busy)$('moveDialog').close();};$('mov
 $('moveApply').onclick=async()=>{const t=moveSnapshot,g=session;if(!t||moveFlight.busy)return;const operation=moveFlight.begin();if(!operation)return;moveBusy(true);try{const moved=await moveToLane(t.id,$('moveStatus').value,$('moveBefore').value||null,t.rev);if(g!==session||!moveFlight.current(operation))return;if(moved){moveFlight.finish(operation);moveBusy(false);$('moveDialog').close();}else $('moveError').textContent='タスクまたは同期状態が変わりました。閉じてから再度操作してください。';}finally{if(moveFlight.finish(operation))moveBusy(false);}};
 
 $('taskDialog').addEventListener('cancel',e=>{if(!canCloseEditor())e.preventDefault();});
-$('taskDialog').addEventListener('close',()=>{if($('taskDialog').open)return;const f=editorOrigin;editorOrigin=null;editing=null;if(f&&!focusTask(f)&&!$('workspace').hidden)(phoneLayout.matches?$('mobileAdd'):$('newTask')).focus({preventScroll:true});});
+$('taskDialog').addEventListener('close',()=>{if($('taskDialog').open)return;closeDueCalendar(false);const f=editorOrigin;editorOrigin=null;editing=null;if(f&&!focusTask(f)&&!$('workspace').hidden)(phoneLayout.matches?$('mobileAdd'):$('newTask')).focus({preventScroll:true});});
 $('resetFilters').onclick=()=>{for(const id of ['search','categoryFilter','tagFilter','dueFilter'])$(id).value='';render();$('search').focus({preventScroll:true});};
 for(const label of STATUSES){const b=elt('button','',label);b.type='button';b.dataset.status=label;b.setAttribute('aria-pressed',String(label===mobileLane));b.onclick=()=>selectMobileLane(label);$('mobileLanes').append(b);}
 $('mobileToday').onclick=()=>nav('dashboard');$('mobileTasks').onclick=()=>mobileScope('list');$('mobileCalendar').onclick=()=>mobileScope('calendar');$('mobileCalendarMode').onclick=()=>{mobileMonthGrid=!mobileMonthGrid;render();};$('mobileStatsToggle').onclick=()=>showMobileStats(!mobileStatsOpen);$('mobileStatsNav').onclick=()=>{nav('dashboard');showMobileStats(true);$('metrics').scrollIntoView({block:'start'});};$('mobileKanbanNav').onclick=()=>mobileScope('kanban');$('mobileThemeNav').onclick=()=>{$('theme').click();closeMobileMenu();$('mobileMore').focus();};$('mobileInfoNav').onclick=()=>{closeMobileMenu();$('appInfo').click();};$('mobileLogoutNav').onclick=()=>{$('logout').click();closeMobileMenu();};$('mobileCategoryConflict').onclick=()=>nav('categories');$('mobileTools').onclick=()=>setFilterDisclosure($('mobileTools').getAttribute('aria-expanded')!=='true');$('mobileAdd').onclick=()=>{closeMobileMenu();openEditor();};$('mobileMore').onclick=()=>{const open=$('workspaceNav').classList.toggle('mobile-open');$('mobileMore').setAttribute('aria-expanded',String(open));if(open)$('transferNav').focus({preventScroll:true});};
