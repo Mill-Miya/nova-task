@@ -376,3 +376,20 @@ footer{font-size:10px;letter-spacing:.055em}
  #taskForm .edit-actions #saveTask{margin-left:auto}
  #taskForm input[type=date],#taskForm input[type=time]{min-height:44px}
 }
+
+/* v0.7.5: compact mobile editor. Deadline is immediately editable, no value inferred. */
+@media(max-width:760px){
+ #taskDialog{padding:18px}
+ #taskForm .dialog-top{padding-bottom:8px;margin-bottom:8px}
+ #taskForm>label{margin:10px 0}
+ #taskForm>#dueWrap{display:block;margin:10px 0 12px}
+ #taskForm>#dueWrap input{margin-top:6px}
+ #taskForm #mobileEssentials,#taskForm #editorDetails{margin:0}
+ #taskForm #mobileEssentials>summary,#taskForm #editorDetails>summary{padding:12px 0;min-height:44px;border-radius:0;font-weight:550}
+ #taskForm #mobileEssentials[open],#taskForm #editorDetails[open]{padding-bottom:8px}
+ #taskForm .edit-actions{gap:8px;padding-top:10px;margin-top:10px}
+ #taskForm #saveTask{min-width:108px;min-height:46px}
+ #taskForm #mobileTaskManagement .actions{gap:6px;margin-top:8px}
+ #taskForm #mobileTaskManagement .actions button{min-height:44px;font-size:12px}
+ #taskForm #mobileTaskManagement{padding:8px 0 4px;border-top:1px solid var(--line)}
+}

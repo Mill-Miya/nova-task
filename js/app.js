@@ -83,7 +83,23 @@ function nav(which){if(phoneLayout.matches)setFilterDisclosure(false);const chan
 function displayMode(which){view=which;render();if(phoneLayout.matches){setFilterDisclosure(false);$('mobileTools').focus({preventScroll:true});}}
 function showMobileStats(open){mobileStatsOpen=open;$('dashboardContent').classList.toggle('show-secondary',open);$('mobileStatsToggle').setAttribute('aria-expanded',String(open));$('mobileStatsToggle').textContent=open?'集計・その他のタスクを閉じる':'集計・その他のタスクを表示';}
 function mobileScope(next){view=next;nav('active');window.scrollTo(0,0);$('mainHeading').focus({preventScroll:true});}
-function mobileOptionalLayout(){$('toggleFilters').textContent=phoneLayout.matches?'検索・絞込・並替':'絞込・並替';const desc=$('descriptionWrap'),time=$('dueTimeWrap'),container=$('mobileOptionalFields');if(phoneLayout.matches){container.append(desc);setFilterDisclosure(false);if(!$('taskDialog').open){$('editorDetails').open=false;$('mobileEssentials').open=false;}}else{$('taskForm').insertBefore(desc,$('mobileEssentials'));$('due').closest('label').after(time);$('viewDetails').open=true;$('editorDetails').open=true;$('mobileEssentials').open=true;}}
+const managementIds=['duplicateTask','archiveTask','deleteTask','restoreTask'];
+function mobileOptionalLayout(){
+ $('toggleFilters').textContent=phoneLayout.matches?'検索・絞込・並替':'絞込・並替';
+ const desc=$('descriptionWrap'),due=$('dueWrap'),time=$('dueTimeWrap'),container=$('mobileOptionalFields');
+ if(phoneLayout.matches){
+  $('title').closest('label').after(due);container.append(desc);
+  for(const id of managementIds)$('mobileTaskActions').append($(id));
+  $('mobileTaskManagement').hidden=!editing?.existing;
+  setFilterDisclosure(false);if(!$('taskDialog').open){$('editorDetails').open=false;$('mobileEssentials').open=false;}
+ }else{
+  $('taskForm').insertBefore(desc,$('mobileEssentials'));$('taskStatusWrap').after(due);due.after(time);
+  const footer=$('saveTask').closest('.edit-actions'),spacer=footer.querySelector('.spacer');
+  for(const id of managementIds)footer.insertBefore($(id),spacer);
+  $('mobileTaskManagement').hidden=true;
+  $('viewDetails').open=true;$('editorDetails').open=true;$('mobileEssentials').open=true;
+ }
+}
 function render(){
  if(!store)return;const focusedDash=document.activeElement?.dataset?.dashboardKey??null;const tasks=visibleTasks(),cats=categories(),sum=dashboardStats(tasks);
  $('workspace').dataset.scope=scope;$('mobileMore').setAttribute('aria-current',['archive','trash','categories','transfer'].includes(scope)?'page':'false');$('mobileToday').setAttribute('aria-pressed',String(scope==='dashboard'));$('mobileTasks').setAttribute('aria-pressed',String(scope==='active'&&view!=='calendar'));$('mobileCalendar').setAttribute('aria-pressed',String(scope==='active'&&view==='calendar'));$('mobileMore').classList.toggle('selected',['archive','trash','categories','transfer'].includes(scope));
@@ -196,7 +212,8 @@ function openEditor(id=null,continuous=false){
  if(t&&t.subtasks!=null){try{JSON.parse(encodeSubtasks(t.subtasks));}catch{notify('サブタスク形式に問題があり、データ保護のため編集を停止しました。');return;}}
  if(t?.schemaVersion===3&&mode==='cloud'&&!passReady()){notify('PASS対応データ規則が確認できないため、このタスクの編集を停止しています。');return;}
  const pending=state.pending[id];if(pending&&(pending.state!=='pending'||pending.attempted!==false)){notify('送信済みの可能性があるタスクまたは競合中です。同期後に編集できます。');return;}
- $('editorDetails').open=!phoneLayout.matches;$('mobileEssentials').open=!phoneLayout.matches||!!t;$('continueAddWrap').hidden=!!t;$('continueAdd').checked=!t&&continuous;editing={id:id??uid(),baseRev:t?.rev??0,pendingOpId:pending?.opId??null,existing:!!t,priority:t?.priority??'P2'};$('dialogTitle').textContent=t?'タスク編集':'タスク追加';$('formError').textContent='';$('deleteTask').hidden=!t||t.trashed===true;$('archiveTask').hidden=!t||t.trashed===true;$('duplicateTask').hidden=!t;$('restoreTask').hidden=!t||(t.trashed!==true&&t.archived!==true);
+ $('editorDetails').open=!phoneLayout.matches;$('mobileEssentials').open=!phoneLayout.matches;$('continueAddWrap').hidden=!!t;$('continueAdd').checked=!t&&continuous;editing={id:id??uid(),baseRev:t?.rev??0,pendingOpId:pending?.opId??null,existing:!!t,priority:t?.priority??'P2'};$('dialogTitle').textContent=t?'タスク編集':'タスク追加';$('formError').textContent='';$('deleteTask').hidden=!t||t.trashed===true;$('archiveTask').hidden=!t||t.trashed===true;$('duplicateTask').hidden=!t;$('restoreTask').hidden=!t||(t.trashed!==true&&t.archived!==true);
+ $('mobileTaskManagement').hidden=!phoneLayout.matches||!t;
  if(t)$('archiveTask').textContent=t.archived?'アーカイブ解除':'アーカイブ';
  for(const [key,input] of [['title','title'],['notes','notes'],['status','taskStatus'],['due','due'],['dueTime','dueTime'],['category','category'],['tags','tags'],['url','relatedURL']])$(input).value=t?.[key]??({status:'Backlog',category:$('categoryFilter').value||'その他'}[key]??'');
  renderTagSuggestions();$('subtasks').replaceChildren(...decodeSubtasks(t?.subtasks).map(subtaskRow));const multi=t?.schemaVersion===3||passReady();$('singleURLWrap').hidden=multi;$('multiURLWrap').hidden=!multi;if(multi){let links;try{links=t?.relatedUrls?JSON.parse(t.relatedUrls):t?.url?[t.url]:[];if(!Array.isArray(links)||links.some(x=>typeof x!=='string'))throw Error('invalid');}catch{notify('関連URL形式が不正です。データ保護のため編集を停止しました。');return;}$('relatedURLs').value=links.join('\n');}else $('relatedURLs').value='';updateSafeLink();
