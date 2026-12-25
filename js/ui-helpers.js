@@ -70,15 +70,17 @@ export function nextDateBoundary(tasks,now=new Date(),protectedIds=new Set()){
 // Task kind is derived locally, never an extra stored field. The two explicit
 // mode tags round-trip in existing task/PASS/backup schemas. Conflicting tags
 // and uncertain prose conservatively keep the full progress workflow.
-const PROGRESS_TAG=/^(?:課題|レポート|提出|開発|制作|作業|研究|設計|実装|勉強|予習|復習|試験|試験対策|プロジェクト|手続き)$/u;
+// 「試験」は受験本番と試験対策の両方に付き得るため中立タグ。
+// 文章登録による自動付与でも判定を変えず、名前や明示タグで区別する。
+const PROGRESS_TAG=/^(?:課題|レポート|提出|開発|制作|作業|研究|設計|実装|勉強|予習|復習|試験対策|プロジェクト|手続き)$/u;
 const EVENT_TAG=/^(?:予定|行事|イベント|会議|打ち合わせ|打合せ|面談|外出|通院|用事|見学|説明会|観戦)$/u;
-const PROGRESS_TITLE=/(?:課題|レポート|提出|開発|制作|作成|製作|作業|研究|設計|実装|勉強|予習|復習|対策|準備|企画|プロジェクト|資料|調査|修正|編集|手続き|調整|計画|練習|練習問題|申し込[みむ]|申請|対応)/u;
-const EVENT_TITLE=/(?:餅つき|花見|観光|旅行|観望会|観戦|鑑賞|入学式|卒業式|始業式|終業式|文化祭|学園祭|体育祭|イベント|行事|会議|打ち合わせ|打合せ|面談|面接|説明会|見学(?:会)?|授業|講義|受験|通院|病院|健康診断|歯医者|買い物|洗濯|掃除|[ごゴ]み出し|ゴミ出し|外食|飲み会|食事会|同窓会|誕生日|散策|散歩|用事|来客|訪問|発表会)(?:\s*[（(][^）)]*[）)])?$/u;
+const PROGRESS_TITLE=/(?:課題|レポート|提出|開発|制作|作成|製作|作業|研究|設計|実装|勉強|学習|予習|復習|対策|準備|企画|プロジェクト|資料|調査|修正|編集|手続き|調整|計画|練習|練習問題|申し込[みむ]|申込[みむ]?|予約|申請|対応|(?:動作|性能|耐久|通電|負荷|安全性|回帰|結合|単体|実機|受入|受け入れ|再現|通信|同期|機能|検証)(?:試験|テスト))/u;
+const EVENT_TITLE=/(?:餅つき|花見|観光|旅行|観望会|観戦|鑑賞|入学式|卒業式|始業式|終業式|文化祭|学園祭|体育祭|イベント|行事|会議|打ち合わせ|打合せ|面談|面接|説明会|見学(?:会)?|授業|講義|受験|試験|期末テスト|中間テスト|小テスト|TOEIC|TOEFL|英検|CSWA|CSWP|通院|病院|健康診断|歯医者|買い物|洗濯|掃除|[ごゴ]み出し|ゴミ出し|外食|飲み会|食事会|同窓会|誕生日|散策|散歩|用事|来客|訪問|発表会)(?:\s*(?:(?:に|へ|への|の)?参加(?:する)?|(?:に|へ|への|の)?出席(?:する)?|を受ける|に行く|へ行く|当日|の日))?(?:\s*予定)?(?:\s*[（(][^）)]*[）)])?$/iu;
 export const TASK_MODE_TAGS=Object.freeze({event:'予定型',progress:'進捗型'});
 export function taskTags(value){return [...new Set(String(value??'').split(/[、,]/u).map(x=>x.trim()).filter(Boolean))];}
 export function taskModeOverride(value){const tags=taskTags(value);return tags.includes(TASK_MODE_TAGS.progress)?'progress':tags.includes(TASK_MODE_TAGS.event)?'event':'auto';}
 export function tagsWithTaskMode(value,mode){const tags=taskTags(value).filter(x=>x!==TASK_MODE_TAGS.event&&x!==TASK_MODE_TAGS.progress);if(mode!=='auto'&&Object.hasOwn(TASK_MODE_TAGS,mode))tags.push(TASK_MODE_TAGS[mode]);const result=tags.join(', ');if(result.length>240)throw Error('タグは240文字までです。不要なタグを減らしてから種類を変更してください。');return result;}
-export function taskKind(t){const explicit=taskModeOverride(t?.tags);if(explicit!=='auto')return explicit;const tags=taskTags(t?.tags),title=String(t?.title??'').normalize('NFKC').trim();if(tags.some(x=>PROGRESS_TAG.test(x)))return 'progress';if(tags.some(x=>EVENT_TAG.test(x)))return 'event';if(PROGRESS_TITLE.test(title))return 'progress';if(EVENT_TITLE.test(title))return 'event';return 'progress';}
+export function taskKind(t){const explicit=taskModeOverride(t?.tags);if(explicit!=='auto')return explicit;const tags=taskTags(t?.tags),title=String(t?.title??'').normalize('NFKC').trim().replace(/[、。,:;\s]+$/u,'');if(tags.some(x=>PROGRESS_TAG.test(x)))return 'progress';if(tags.some(x=>EVENT_TAG.test(x)))return 'event';if(PROGRESS_TITLE.test(title))return 'progress';if(EVENT_TITLE.test(title))return 'event';return 'progress';}
 export function binaryTask(t){return taskKind(t)==='event'&&['Backlog','To Do','Done'].includes(t?.status);}
 export function newTaskStatus(t){return taskKind(t)==='event'?'To Do':'Backlog';}
 export function taskMoveStatuses(t){return binaryTask(t)?['To Do','Done']:['Backlog','To Do','Doing','Waiting','Done'];}
