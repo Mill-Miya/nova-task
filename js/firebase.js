@@ -126,18 +126,40 @@ const nowMs=()=>globalThis.performance?.now?.()??Date.now();
 const byteEstimate=value=>{try{return new TextEncoder().encode(JSON.stringify(value)??'').length;}catch{return 0;}};
 function diagnostics(){return {started:nowMs(),starts:0,stops:0,reconnects:0,ownerChecks:0,ownerCheckMs:0,initialSnapshots:0,initialRecords:0,deltaEvents:0,estimatedReceivedBytes:0,transactions:0,transactionMs:0,transactionMaxMs:0,acks:0,conflicts:0,writeErrors:0,passBatches:0,passErrors:0,pendingTasks:0,pendingCategories:0,pendingPass:0};}
 export class Sync {
- constructor(api,store,changed,status){if(!api.ownerUid||!api.db||!isAllowedOwner(api.auth.currentUser,api.ownerUid))throw Error('本人認証未確認のため同期不可');Object.assign(this,{api,store,changed,status});this.gen=0;this.connectionEpoch=0;this.link=false;this.everLinked=false;this.offs=[];this.active=false;this.connected=false;this.ready=false;this.initial=new Set();this.busy=false;this.requested=false;this.tail=Promise.resolve();this.passAttempted=new Set();this.metrics=diagnostics();this.queueState=null;this.flushError=false;}
+ constructor(api,store,changed,status){if(!api.ownerUid||!api.db||!isAllowedOwner(api.auth.currentUser,api.ownerUid))throw Error('本人認証未確認のため同期不可');Object.assign(this,{api,store,changed,status});this.gen=0;this.connectionEpoch=0;this.link=false;this.everLinked=false;this.offs=[];this.targetOffs=new Set();this.active=false;this.connected=false;this.ready=false;this.initial=new Set();this.busy=false;this.requested=false;this.tail=Promise.resolve();this.passAttempted=new Set();this.metrics=diagnostics();this.queueState=null;this.flushError=false;}
  diagnosticsSnapshot(){const {started,...m}=this.metrics;return Object.freeze({...m,active:this.active,visible:!document.hidden,connected:this.connected,ready:this.ready,observedMs:Math.max(0,Math.round(nowMs()-started))});}
  queueStats(s){const ordinary=Object.values(s.pending??{}),categories=Object.values(s.categoryPending??{}),isolated=readPassQuarantine(s),pass=Object.values(readLedger(s).items).filter(e=>!Object.hasOwn(isolated,e.passId+':'+e.itemIndex));this.metrics.pendingTasks=ordinary.filter(x=>!x.pass).length;this.metrics.pendingCategories=categories.length;this.metrics.pendingPass=pass.filter(x=>['queued','pending','unknown','conflict'].includes(x.state)).length;this.queueState={conflict:[...ordinary,...categories,...pass].some(x=>x.state==='conflict'),unknown:[...ordinary,...categories,...pass].some(x=>x.state==='unknown'),pending:ordinary.length+categories.length+this.metrics.pendingPass>0,quarantined:Object.keys(isolated).length};}
  reportQueue(){if(!this.active||!this.connected||!this.ready||!this.allowed()||this.flushError||!this.queueState)return;const q=this.queueState;this.status(q.conflict?'競合あり / 要確認':q.unknown?'結果未確定 / 要確認':q.pending?'送信待ち':this.busy?'同期中':q.quarantined?'同期済み / PASS隔離 '+q.quarantined+'件（元結果未確定）':'同期済み',true);}
  observeRecord(record){this.metrics.estimatedReceivedBytes+=byteEstimate(record);}
  async countedTransaction(...args){const start=nowMs();this.metrics.transactions++;try{return await runTransaction(...args);}finally{const ms=Math.max(0,Math.round(nowMs()-start));this.metrics.transactionMs+=ms;this.metrics.transactionMaxMs=Math.max(this.metrics.transactionMaxMs,ms);}}
  async countedGet(...args){const snap=await get(...args);this.observeRecord(snap.val());return snap;}
+ // A one-shot get does not keep an SDK sync view alive. For a target outside the
+ // modified-since query, runTransaction can otherwise see a cache-miss null
+ // and abort before sending a valid update to the server. Keep an exact-path
+ // listener until the transaction settles; never substitute a captured value
+ // for the callback's current argument or weaken the revision comparison.
+ async withTarget(path,current,action){
+  if(!current())throw Error('同期条件が変わりました。');
+  let off=()=>{},timer,rejectReady;
+  const close=()=>{clearTimeout(timer);off();this.targetOffs.delete(close);rejectReady?.(Error('同期条件が変わりました。'));};
+  this.targetOffs.add(close);
+  try{
+   await new Promise((resolve,reject)=>{
+    rejectReady=reject;
+    timer=setTimeout(()=>reject(Error('更新対象の取得がタイムアウトしました。')),12000);
+    off=onValue(path,snapshot=>{this.observeRecord(snapshot.val());clearTimeout(timer);resolve();},reject);
+   });
+   if(!current())throw Error('同期条件が変わりました。');
+   return await action();
+  }finally{close();}
+ }
+ closeTargets(){for(const close of [...this.targetOffs])close();}
+
  allowed(){return isAllowedOwner(this.api.auth.currentUser,this.api.ownerUid)&&!document.hidden&&navigator.onLine;}
  alive(g){return g===this.gen&&this.active&&this.allowed();}
  denied(e){return /permission.denied|permission_denied|permission-denied/i.test(String(e?.code??e?.message??e));}
  async invalidate(g,message){if(!this.alive(g))return;const revokedUid=this.api.ownerUid;this.stop(message);const revokedGen=this.gen;try{await this.store.mutate(s=>{if(this.gen===revokedGen&&this.api.ownerUid===revokedUid){delete s.accessVerifiedAt;delete s.passSchemaVerifiedAt;}});}catch{/* local marker failure reported by UI; never overwrite drafts */}if(this.gen===revokedGen&&this.api.ownerUid===revokedUid){this.api.clearOwner();this.api.onAccessRevoked?.();}}
- stop(message='監視停止 / ローカル保存'){if(this.active)this.metrics.stops++;this.active=false;this.ready=false;this.connected=false;this.link=false;this.everLinked=false;this.initial.clear();this.queueState=null;this.requested=false;this.passAttempted.clear();++this.gen;++this.connectionEpoch;for(const off of this.offs.splice(0))off();goOffline(this.api.db);this.status(message);}
+ stop(message='監視停止 / ローカル保存'){if(this.active)this.metrics.stops++;this.active=false;this.ready=false;this.connected=false;this.link=false;this.everLinked=false;this.initial.clear();this.queueState=null;this.requested=false;this.passAttempted.clear();++this.gen;++this.connectionEpoch;for(const off of this.offs.splice(0))off();this.closeTargets();goOffline(this.api.db);this.status(message);}
  async ownerGate(g,epoch=null){
   const current=()=>this.alive(g)&&(epoch===null||epoch===this.connectionEpoch&&this.link);
   if(this.api.accessMode!=='sentinel')return current();
@@ -154,7 +176,7 @@ export class Sync {
   // first observes false, treat the next true as a reconnect, not the original link.
   if(up===this.link){if(!up&&this.api.accessMode==='sentinel')this.everLinked=true;return;}
   this.link=up;const epoch=++this.connectionEpoch;
-  if(!up){this.connected=false;this.passAttempted.clear();this.status('オフライン / ローカル保存');return;}
+  if(!up){this.connected=false;this.closeTargets();this.passAttempted.clear();this.status('オフライン / ローカル保存');return;}
   const reconnect=this.everLinked;this.everLinked=true;
   if(!reconnect){this.connected=true;this.status('同期中');this.flush();return;}
   this.metrics.reconnects++;this.connected=false;this.status('再接続 / 本人確認中');
@@ -177,11 +199,11 @@ export class Sync {
   const current=()=>this.alive(g)&&this.connected&&epoch===this.connectionEpoch;
   try{while(current()){const state=await this.store.read();if(!current())break;this.queueStats(state);this.reportQueue();let chosen=null;for(const c of collections){const op=Object.values(c.state(state).pending).find(o=>o.state==='pending'&&!o.pass);if(op){chosen={c,op};break;}}if(!chosen||!current())break;
     const {c,op:pending}=chosen;const claimed=await this.store.mutate(s=>current()?c.claim(s,pending.id,pending.opId):null);const op=claimed.result;if(!current())break;if(!op)continue;
-    const path=ref(db,'users/'+ownerUid+'/'+c.path+'/'+op.id);await this.countedGet(path);if(!current())break;
-    const result=await this.countedTransaction(path,cur=>!current()||cur?.lastOp===op.opId?undefined:c.cas(cur,op,serverTimestamp()),{applyLocally:false});if(!current())break;
-    if(result.committed){const value=result.snapshot.val();this.observeRecord(value);await this.store.mutate(s=>{if(current()){this.metrics.acks++;c.merge(s,value,false);this.queueStats(s);}});}else{const latest=await this.countedGet(path);if(!current())break;await this.store.mutate(s=>{if(current()){const value=latest.val();if(value?.lastOp===op.opId)this.metrics.acks++;else this.metrics.conflicts++;c.conflict(s,op,value,'同じ対象が別の端末で更新または削除されました。');this.queueStats(s);}});}if(current())this.changed();
+    const path=ref(db,'users/'+ownerUid+'/'+c.path+'/'+op.id);
+    const result=await this.withTarget(path,current,()=>this.countedTransaction(path,cur=>!current()||cur?.lastOp===op.opId?undefined:c.cas(cur,op,serverTimestamp()),{applyLocally:false}));if(!current())break;
+    if(result.committed){const value=result.snapshot.val();this.observeRecord(value);await this.store.mutate(s=>{if(current()){this.metrics.acks++;c.merge(s,value,false);this.queueStats(s);}});}else{const latest=await this.countedGet(path);if(!current())break;await this.store.mutate(s=>{if(current()){const value=latest.val();if(value?.lastOp!==op.opId&&(value?.rev??0)===op.baseRev&&!value?.deleted)throw Error('更新は未確定ですが、クラウドの版は一致しています。再表示または再接続後に再試行します。');if(value?.lastOp===op.opId)this.metrics.acks++;else this.metrics.conflicts++;c.conflict(s,op,value,'同じ対象が別の端末で更新または削除されました。');this.queueStats(s);}});}if(current())this.changed();
    }
-   if(current()&&this.ready&&this.api.passSchema===true){const state=await this.store.read();if(!current())return;this.queueStats(state);this.reportQueue();const queued=Object.values(readLedger(state).items).filter(e=>['queued','pending','unknown'].includes(e.state)&&!isPassQuarantined(state,e));if(queued.some(e=>!this.passAttempted.has(e.opId))){for(const e of queued)this.passAttempted.add(e.opId);const canSync=()=>current()&&this.ready&&this.api.passSchema===true;const cloud=createPassTransport({db,ownerUid,ref,get:(...args)=>this.countedGet(...args),runTransaction:(...args)=>this.countedTransaction(...args),serverTimestamp,compareAndSet,canSync,onDenied:e=>{if(current())void this.invalidate(g,'PASS送信拒否: '+e.message);}});const worker=new PassWorker({store:this.store,auth:{isAuthorized:()=>isAllowedOwner(this.api.auth.currentUser,ownerUid)&&this.api.ownerUid===ownerUid,sessionKey:()=>this.api.ownerUid===ownerUid?g+':'+epoch:null,canSync},cloud,mergeRecord,capabilities:{passSchema:true,relatedUrls:true}});this.metrics.passBatches++;const counts=await worker.flush();this.metrics.passErrors+=counts.unknown??0;if(canSync()){this.queueStats(await this.store.read());if(canSync())this.changed();}}}
+   if(current()&&this.ready&&this.api.passSchema===true){const state=await this.store.read();if(!current())return;this.queueStats(state);this.reportQueue();const queued=Object.values(readLedger(state).items).filter(e=>['queued','pending','unknown'].includes(e.state)&&!isPassQuarantined(state,e));if(queued.some(e=>!this.passAttempted.has(e.opId))){for(const e of queued)this.passAttempted.add(e.opId);const canSync=()=>current()&&this.ready&&this.api.passSchema===true;const cloud=createPassTransport({db,ownerUid,ref,get:(...args)=>this.countedGet(...args),runTransaction:(...args)=>this.countedTransaction(...args),withTarget:(path,alive,action)=>this.withTarget(path,()=>canSync()&&alive(),action),serverTimestamp,compareAndSet,canSync,onDenied:e=>{if(current())void this.invalidate(g,'PASS送信拒否: '+e.message);}});const worker=new PassWorker({store:this.store,auth:{isAuthorized:()=>isAllowedOwner(this.api.auth.currentUser,ownerUid)&&this.api.ownerUid===ownerUid,sessionKey:()=>this.api.ownerUid===ownerUid?g+':'+epoch:null,canSync},cloud,mergeRecord,capabilities:{passSchema:true,relatedUrls:true}});this.metrics.passBatches++;const counts=await worker.flush();this.metrics.passErrors+=counts.unknown??0;if(canSync()){this.queueStats(await this.store.read());if(canSync())this.changed();}}}
    }catch(e){failed=true;this.metrics.writeErrors++;if(current())this.flushError=true;if(current()){if(this.denied(e))await this.invalidate(g,'送信拒否: '+e.message+'（未送信変更を保持）');else this.status('送信保留: '+e.message+'（再表示または再接続で再試行）');}}
    finally{const changedEpoch=g!==this.gen||epoch!==this.connectionEpoch;const retry=this.requested||changedEpoch;this.busy=false;this.requested=false;if(current()&&!failed){this.flushError=false;if(!retry)this.reportQueue();}if((!failed||changedEpoch)&&retry&&this.active&&this.connected&&this.ready&&this.allowed())queueMicrotask(()=>this.flush());}
  }

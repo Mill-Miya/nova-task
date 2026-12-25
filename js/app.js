@@ -138,15 +138,28 @@ function render(timeOnly=false){
  $('conflictList').replaceChildren(...conflicts.map(o=>{
   const box=elt('div','conflict'),remote=state.records[o.id],expectedRemote=conflictRemoteVersion(remote),a=elt('div','actions conflict-actions');
   box.append(elt('strong','conflict-title',o.draft.title),elt('p','conflict-reason',o.reason||'端末とクラウドの変更が一致しません。'));
-  if(o.pass){const b=elt('button','secondary','PASS履歴で確認');b.type='button';b.dataset.conflictOp=o.opId;b.dataset.conflictAction='pass';b.onclick=()=>{nav('transfer');requestAnimationFrame(()=>$('passHistory').scrollIntoView({block:'start'}));};a.append(b);}
-  else for(const [label,action] of [['クラウドを維持（案を破棄）','discard'],['別コピーとして保存','duplicate'],['端末内の案を採用','retry']]){
-   const b=elt('button','secondary',label);b.type='button';b.dataset.conflictOp=o.opId;b.dataset.conflictAction=action;if(action==='retry'&&(!remote||remote.deleted))b.disabled=true;b.onclick=()=>resolveConflict(o,action,expectedRemote);a.append(b);
+  // A failed trash request means the user wanted to remove the task, not to
+  // replace newer cloud fields with a full stale draft. Make the narrow action
+  // the primary choice, and keep full-draft recovery clearly separate.
+  const deletionDraft=!o.pass&&o.deleted===false&&o.draft.trashed===true;
+  if(deletionDraft)box.append(elt('p','','ゴミ箱への移動が競合しました。現在のクラウド内容を残したまま、ゴミ箱への移動だけをやり直せます。'));
+  const otherActions=[];
+  if(o.pass){const b=elt('button','secondary','PASS履歴で確認');b.type='button';b.dataset.conflictOp=o.opId;b.dataset.conflictAction='pass';b.onclick=()=>{nav('transfer');requestAnimationFrame(()=>$('passHistory').scrollIntoView({block:'start'}));};otherActions.push(b);}
+  else for(const [label,action] of [[deletionDraft?'削除を取り消す（クラウドを維持）':'クラウドを維持（案を破棄）','discard'],['別コピーとして保存','duplicate'],['端末内の案を採用','retry']]){
+   const b=elt('button','secondary',label);b.type='button';b.dataset.conflictOp=o.opId;b.dataset.conflictAction=action;if(action==='retry'&&(!remote||remote.deleted))b.disabled=true;b.onclick=()=>resolveConflict(o,action,expectedRemote);otherActions.push(b);
   }
   try{
-   const plan=conflictTrashPlan(state,o.id,o.opId),b=elt('button','secondary',plan.clearOnly?'競合案だけを解除（移動済み・削除済み）':'競合案を破棄してゴミ箱へ');
-   b.type='button';b.dataset.conflictOp=o.opId;b.dataset.conflictAction='trash';b.onclick=()=>trashConflict(plan);a.append(b);
+   const plan=conflictTrashPlan(state,o.id,o.opId),b=elt('button',deletionDraft?'danger':'secondary',plan.clearOnly?'競合案だけを解除（移動済み・削除済み）':deletionDraft?'ゴミ箱へ移動（競合を解消）':'競合案を破棄してゴミ箱へ');
+   b.type='button';b.dataset.conflictOp=o.opId;b.dataset.conflictAction='trash';b.onclick=()=>trashConflict(plan);
+   if(deletionDraft){a.append(b);a.append(otherActions.shift());}
+   else a.append(...otherActions.splice(0),b);
    if(!plan.clearOnly)box.append(elt('p','','移動対象（現在の正本）: '+plan.title));
-  }catch(e){box.append(elt('p','',e.message));}
+  }catch(e){box.append(elt('p','',e.message));if(deletionDraft)a.append(otherActions.shift());else a.append(...otherActions.splice(0));}
+  if(otherActions.length){
+   const alternatives=elt('details','conflict-details');alternatives.dataset.op=o.opId+':alternative';alternatives.open=expandedConflicts.has(alternatives.dataset.op);
+   const summary=elt('summary','','ほかの変更案を扱う');summary.dataset.conflictOp=o.opId;summary.dataset.conflictAction='alternate';
+   const controls=elt('div','actions conflict-actions');controls.append(...otherActions);alternatives.append(summary,elt('p','','端末内の案には古い項目が含まれる場合があります。ゴミ箱への移動だけが目的なら、上のボタンを使用してください。'),controls);a.append(alternatives);
+  }
   box.append(a);
   const details=elt('details','conflict-details');details.dataset.op=o.opId;details.open=expandedConflicts.has(o.opId);
   const summary=elt('summary','','技術詳細（端末・クラウドの記録）');summary.dataset.conflictOp=o.opId;summary.dataset.conflictAction='details';
@@ -342,7 +355,7 @@ async function trashConflict(plan){
  const owner=()=>g===session&&st===store&&md===mode&&(md==='demo'||md==='cloud'&&isOwner(api?.auth?.currentUser));
  const ready=()=>owner()&&(md==='demo'||sync?.active===true&&sync?.ready===true&&sync?.connected===true&&navigator.onLine&&document.visibilityState==='visible');
  if(!st||!ready()||plan.pass&&md!=='cloud'){notify('本人確認と初回同期・接続が必要です。再接続後に再確認してください。');return;}
- if(!confirm(plan.clearOnly?'「'+plan.title+'」はゴミ箱移動済み、または削除済みです。未反映の競合案だけを破棄しますか？':'未反映の競合案を破棄し、現在の正本「'+plan.title+'」をゴミ箱へ移動しますか？ 正本は後から復元できます。破棄した競合案は復元できません。'))return;
+ if(!confirm(plan.clearOnly?'「'+plan.title+'」はゴミ箱移動済み、または削除済みです。未反映の競合案だけを破棄しますか？':'未反映の競合案を破棄し、現在の正本「'+plan.title+'」をゴミ箱へ移動しますか？ クラウドのタイトル・内容は維持されます。正本は後から復元できます。破棄した競合案は復元できません。'))return;
  try{await resolveConflictTrash({store:st,auth:{isAuthorized:owner,sessionKey:()=>session,canResolve:ready},canStageV3:passReady,demo:md==='demo'},plan,{confirmed:true});if(!owner())return;await refresh();if(!owner())return;sync?.flush();notify(plan.clearOnly?'競合案を解除しました。':'競合案を解除し、ゴミ箱への移動を保存しました。'+(md==='cloud'?' 同期状態を確認してください。':''));}catch(e){if(owner()){notify(e.message);await refresh();}}
 }
 async function resolveConflict(o,action,expectedRemote){
