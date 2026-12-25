@@ -41,3 +41,10 @@ export function deadlineCalendarShift(year,month,delta,referenceYear){
  const pos=year*12+month-1+delta,min=referenceYear*12,max=(referenceYear+2)*12-1;
  return pos<min||pos>max?null:{year:Math.floor(pos/12),month:pos%12+1};
 }
+
+// One local UI refresh at the next wall-clock day/overdue transition.
+export function nextDateBoundary(tasks,now=new Date()){
+ const day=localDay(now),midnight=new Date(now);midnight.setDate(midnight.getDate()+1);midnight.setHours(0,0,0,0);let next=midnight.getTime();
+ for(const t of tasks){if(t.deleted||t.status==='Done'||t.due!==day||!/^([01]\d|2[0-3]):[0-5]\d$/.test(t.dueTime??''))continue;const [hour,minute]=t.dueTime.split(':').map(Number),due=new Date(now);due.setHours(hour,minute+1,0,0);const at=due.getTime();if(at>now.getTime()&&at<next)next=at;}
+ return next;
+}
