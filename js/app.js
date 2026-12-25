@@ -430,7 +430,7 @@ async function saveTextIntakeBatch(selection,current){
  });
  guard();await refresh();guard();sync?.flush();return result.result;
 }
-const textIntake=setupTextIntakeUI({read:readTransferState,session:()=>session,allowed:intakeAllowed,save:saveTextIntakeBatch,allowRelatedUrls:()=>mode==='demo'||passReady(),onSaved:n=>notify(n+'件をBacklogへ新規登録しました。'+(mode==='cloud'?'同期状態を確認してください。':''))});
+const textIntake=setupTextIntakeUI({read:readTransferState,session:()=>session,allowed:intakeAllowed,save:saveTextIntakeBatch,allowRelatedUrls:()=>mode==='demo'||passReady(),onSaved:(n,result)=>notify(n+'件をBacklogへ新規登録しました。'+(result?' 重複スキップ '+result.skipped+'件・要確認 '+result.review+'件。':'')+(mode==='cloud'?'同期状態を確認してください。':''))});
 $('openTextIntake').onclick=()=>textIntake.open();
 $('openTextIntakeFromEditor').onclick=()=>{
  if(!editing||editing.existing||!intakeAllowed()||!canCloseEditor())return;

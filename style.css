@@ -476,3 +476,7 @@ footer{font-size:10px;letter-spacing:.055em}
 }
 
 .intake-urls{overflow-wrap:anywhere;word-break:break-all;resize:vertical}
+
+.intake-entry-actions{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+#textIntakeOutcome{padding:9px 12px;margin:8px 0;border:1px solid var(--line);border-radius:8px;color:var(--text);background:var(--surface);font-weight:650}
+@media(max-width:760px){.intake-entry-actions button{flex:1 1 auto}}

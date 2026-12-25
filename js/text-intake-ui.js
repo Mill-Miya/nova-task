@@ -55,17 +55,24 @@ function field(type,value,max){
 function warningTexts(value){return Array.isArray(value)?value.map(v=>String(v??'')).filter(Boolean):value?[String(value)]:[];}
 const requiresReview=w=>!/^(?:年の指定なし：|月の指定なし：|曜日指定：|各候補の注意事項をご確認ください。)/.test(w);
 function categoryNames(state){return [...new Set(categoryEntries(state).map(c=>c.name))];}
+// Quick registration is intentionally more conservative about finished/negated
+// prose. A positive action such as 「中止連絡を送る」 is not a cancellation suffix.
+function quickCandidate(item){
+ const title=String(item.title??'').trim().replace(/[。．.!！]+$/,'');
+ const uncertain=/(?:不要(?:です)?|必要(?:なし|ない|ありません)|やらなくて(?:も)?(?:いい|よい|大丈夫)|しなくて(?:も)?(?:いい|よい|大丈夫)|(?:提出|登録|連絡|確認|対応|支払|支払い|完了|作成|予約)?済み(?:です)?|済んだ|終わった|完了した|完了しました|中止(?:です|になった|になりました|された|されました|した|しました)?|キャンセル(?:済み|した|しました|された|されました)?|取り消した|取り消しました)$/u.test(title);
+ return uncertain?{...item,warnings:[...warningTexts(item.warnings),'完了済み・不要・中止などの可能性があります。登録する必要があるか確認してください。']}:item;
+}
 
 export function setupTextIntakeUI({read,session,allowed,save,onSaved,allowRelatedUrls=()=>false}){
- const dialog=$('textIntakeDialog'),input=$('textIntakeInput'),list=$('textIntakeRows'),summary=$('textIntakeSummary'),error=$('textIntakeError'),global=$('textIntakeWarnings'),parse=$('textIntakeParse'),apply=$('textIntakeApply'),close=$('textIntakeClose');
+ const dialog=$('textIntakeDialog'),input=$('textIntakeInput'),list=$('textIntakeRows'),summary=$('textIntakeSummary'),error=$('textIntakeError'),global=$('textIntakeWarnings'),outcome=$('textIntakeOutcome'),quick=$('textIntakeQuick'),parse=$('textIntakeParse'),apply=$('textIntakeApply'),close=$('textIntakeClose');
  const flight=operationGate();
- let openedSession=null,generation=0,rows=[],snapshot=null,known=new Set(),origin=null;
+ let openedSession=null,generation=0,rows=[],snapshot=null,known=new Set(),origin=null,quickReview=false,quickRegistered=0,quickSkipped=0;
  const current=(g,t)=>generation===g&&openedSession===session()&&dialog.open&&allowed()&&flight.current(t);
- function clearPreview(){rows=[];snapshot=null;known=new Set();list.replaceChildren();global.replaceChildren();global.hidden=true;summary.textContent='';apply.disabled=true;}
+ function clearPreview(){rows=[];snapshot=null;known=new Set();quickReview=false;quickRegistered=0;quickSkipped=0;list.replaceChildren();global.replaceChildren();global.hidden=true;outcome.hidden=true;outcome.textContent='';summary.textContent='';apply.disabled=true;}
  function erase(){clearPreview();input.value='';error.textContent='';}
- function reset(){generation++;flight.reset();openedSession=null;origin=null;erase();input.disabled=false;parse.disabled=false;close.disabled=false;if(dialog.open)dialog.close();}
+ function reset(){generation++;flight.reset();openedSession=null;origin=null;erase();input.disabled=false;quick.disabled=false;parse.disabled=false;close.disabled=false;if(dialog.open)dialog.close();}
  function busy(value){
-  input.disabled=value;parse.disabled=value;close.disabled=value;
+  input.disabled=value;quick.disabled=value||!!rows.length;parse.disabled=value;close.disabled=value;
   for(const r of rows)for(const n of r.fields)n.disabled=value;
   if(value)apply.disabled=true;else update();
  }
@@ -76,7 +83,7 @@ export function setupTextIntakeUI({read,session,allowed,save,onSaved,allowRelate
  }
  function update(){
   const seen=new Set(known);
-  let selected=0,duplicates=0,invalid=0;
+  let selected=0,duplicates=0,invalid=0;const ready=[],duplicateRows=[];
   for(const r of rows){
    let draft=null,issue='';
    try{draft=readRow(r);canonicalDraft(draft,allowRelatedUrls());if(snapshot)resolveEditorCategory(snapshot,editorCategorySnapshot(snapshot,null,draft.category),draft.category);}catch(e){issue=e.message;}
@@ -86,15 +93,17 @@ export function setupTextIntakeUI({read,session,allowed,save,onSaved,allowRelate
    r.error.textContent=dup?'同じタイトル・期限が既存または別候補にあります。登録対象外。':issue;
    r.error.hidden=!dup&&!issue;
    r.box.classList.toggle('intake-duplicate',dup);
-   if(dup)duplicates++;
+   if(dup){duplicates++;duplicateRows.push(r);}
    if(issue)invalid++;
    if(dup||issue)r.pick.checked=false;
    r.pick.disabled=flight.busy||dup||!!issue;
-   if(r.pick.checked)selected++;
+   if(r.pick.checked){selected++;ready.push(r);}
   }
   summary.textContent=rows.length?(selected+' / '+rows.length+' 件を登録'+(duplicates?' · 重複 '+duplicates+'件':'')+(invalid?' · 入力確認 '+invalid+'件':'')):'';
+  quick.disabled=flight.busy||!!rows.length;
   apply.disabled=flight.busy||!selected||!dialog.open;
   apply.textContent=selected?selected+'件を登録':'選択した候補を登録';
+  return {ready,duplicates,duplicateRows,invalid};
  }
  function readRow(r){
   if([r.due,r.time].some(n=>n.validity.badInput||n.validity.rangeOverflow||n.validity.rangeUnderflow))throw Error('日付と時刻を確認してください。');
@@ -109,7 +118,7 @@ export function setupTextIntakeUI({read,session,allowed,save,onSaved,allowRelate
   const category=el('select');for(const name of names){const o=el('option','',name);o.value=name;category.append(o);}const chosen=String(item.category??'');category.value=names.includes(chosen)?chosen:names.includes('その他')?'その他':names.includes('未分類')?'未分類':'';if(!category.value){const placeholder=el('option','','選択してください');placeholder.value='';category.prepend(placeholder);category.value='';pick.checked=false;}
   category.setAttribute('aria-label',(index+1)+'件目のカテゴリ');
   const grid=el('div','intake-fields');grid.append(labeled('期限日（任意）',due),labeled('時刻（任意）',time),labeled('カテゴリ',category));box.append(grid);
-  const warnings=warningTexts(item.warnings);if((item.due&&!due.value)||(item.dueTime&&!time.value)){warnings.push('日付・時刻の形式を確認してください。');pick.checked=false;}
+  const warnings=warningTexts(item.warnings);if((item.due&&!due.value)||(item.dueTime&&!time.value)){warnings.push('日付・時刻の形式を確認してください。');pick.checked=false;}if(!names.includes(chosen)){warnings.push('カテゴリを確認してください。');pick.checked=false;}
   if(warnings.length){const warning=el('ul','intake-warnings');for(const w of warnings)warning.append(el('li','',w));box.append(warning);}
   const fields=el('details','intake-extra'),tags=field('text',Array.isArray(item.tags)?item.tags.join(', '):item.tags,240),notes=el('textarea'),urls=el('textarea');notes.maxLength=2000;notes.rows=2;notes.value=String(item.notes??'');tags.setAttribute('aria-label',(index+1)+'件目のタグ');notes.setAttribute('aria-label',(index+1)+'件目の詳細説明');
   urls.rows=2;urls.maxLength=24600;urls.value=Array.isArray(item.urls)?item.urls.map(u=>String(u)).join('\n'):'';urls.spellcheck=false;urls.setAttribute('aria-label',(index+1)+'件目の関連URL');urls.className='intake-urls';fields.open=!!(tags.value||notes.value||urls.value);
@@ -119,10 +128,12 @@ export function setupTextIntakeUI({read,session,allowed,save,onSaved,allowRelate
   for(const n of r.fields)n.addEventListener('input',()=>{if(!flight.busy){error.textContent='';update();}});
   return r;
  }
- input.addEventListener('input',()=>{if(flight.busy)return;clearPreview();error.textContent='';});
- parse.onclick=async()=>{
+ input.addEventListener('input',()=>{if(flight.busy)return;clearPreview();error.textContent='';update();});
+ function makeSelection(chosen){return chosen.map(r=>{const draft=readRow(r);canonicalDraft(draft,allowRelatedUrls());return {draft,categorySnapshot:editorCategorySnapshot(snapshot,null,draft.category)};});}
+ function showOutcome(registered,skipped,review){outcome.textContent='登録 '+registered+'件 · 重複スキップ '+skipped+'件 · 要確認 '+review+'件';outcome.hidden=false;}
+ async function analyze(quickMode=false){
   if(!allowed()||!dialog.open||!input.value.trim()||flight.busy){if(!flight.busy&&!input.value.trim())error.textContent='文章を貼り付けてください。';return;}
-  if(rows.length&&!confirm('現在の候補の編集内容を破棄して再解析しますか？'))return;
+  if(rows.length&&(quickMode||!confirm('現在の候補の編集内容を破棄して再解析しますか？')))return;
   const t=flight.begin(),g=generation,raw=input.value;clearPreview();busy(true);error.textContent='';summary.textContent='端末内で解析中…';
   try{
    const latest=await read();if(!current(g,t))return;
@@ -133,22 +144,55 @@ export function setupTextIntakeUI({read,session,allowed,save,onSaved,allowRelate
    const warnings=warningTexts(result.warnings);
    global.hidden=!warnings.length;
    for(const w of warnings)global.append(el('li','',w));
-   rows=result.items.map((item,index)=>rowNode(item,index,names,warnings.some(requiresReview)));
+   rows=result.items.map((item,index)=>rowNode(quickMode?quickCandidate(item):item,index,names,warnings.some(requiresReview)));
    list.replaceChildren(...rows.map(r=>r.box));
-   if(!rows.length)error.textContent='タスク候補が見つかりませんでした。1行につき1タスクで書いてみてください。';
-  }catch(e){if(current(g,t)){clearPreview();error.textContent=e.message;}}
+   if(!rows.length){error.textContent='タスク候補が見つかりませんでした。1行につき1タスクで書いてみてください。';return;}
+   if(quickMode){
+    quickReview=true;
+    // Explicit one-click registration uses exactly the same default eligibility
+    // as the reviewed preview. update unchecks every invalid/duplicate row.
+    busy(true);
+    const {ready,duplicates,duplicateRows}=update(),review=rows.length-ready.length-duplicates;
+    const selection=makeSelection(ready);
+    let count=0;
+    if(ready.length){
+     try{count=await save(selection,()=>current(g,t));}
+     catch(e){if(current(g,t)){error.textContent='一括登録を中断しました。候補と原文は残しています。'+e.message;showOutcome(0,duplicates,rows.length-duplicates);}return;}
+     if(!current(g,t))return;
+     if(count!==ready.length){error.textContent='登録結果の件数を確認してください。候補は再解析してください。';return;}
+    }
+    // Remove committed and explicitly skipped duplicate rows. Keep the original
+    // memo and genuine unregistered review rows while any review is necessary.
+    quickRegistered=count;quickSkipped=duplicates;
+    const finishedRows=new Set([...ready,...duplicateRows]);
+    for(const entry of selection)known.add(intakeKey(entry.draft));
+    rows=rows.filter(r=>!finishedRows.has(r));list.replaceChildren(...rows.map(r=>r.box));
+    if(!rows.length){flight.finish(t);erase();dialog.close();onSaved(count,{skipped:duplicates,review});return;}
+    showOutcome(count,duplicates,review);if(count)onSaved(count,{skipped:duplicates,review});
+   }
+  }catch(e){if(current(g,t)){if(!rows.length)clearPreview();error.textContent=e.message;}}
   finally{if(flight.finish(t)&&generation===g){busy(false);if(rows.length)rows[0].box.focus();}}
- };
+ }
+ quick.onclick=()=>analyze(true);
+ parse.onclick=()=>analyze(false);
  apply.onclick=async()=>{
   if(!dialog.open||!allowed()||flight.busy||!snapshot)return;
-  let selection;
-  try{selection=rows.filter(r=>r.pick.checked&&!r.pick.disabled).map(r=>{const draft=readRow(r);canonicalDraft(draft,allowRelatedUrls());return {draft,categorySnapshot:editorCategorySnapshot(snapshot,null,draft.category)};});}
+  let selection;const chosen=rows.filter(r=>r.pick.checked&&!r.pick.disabled);
+  try{selection=makeSelection(chosen);}
   catch(e){error.textContent=e.message;return;}
   if(!selection.length)return;
   const g=generation,t=flight.begin();busy(true);error.textContent='';
   try{
    const count=await save(selection,()=>current(g,t));
    if(!current(g,t))return;
+   if(count!==chosen.length){error.textContent='登録結果の件数を確認してください。候補は再解析してください。';return;}
+   if(quickReview){
+    // Follow-up review must not discard other unregistered candidates.
+    quickRegistered+=count;const committed=new Set(chosen);
+    for(const entry of selection)known.add(intakeKey(entry.draft));
+    rows=rows.filter(r=>!committed.has(r));list.replaceChildren(...rows.map(r=>r.box));
+    if(rows.length){const {duplicates}=update();showOutcome(quickRegistered,quickSkipped+duplicates,rows.length-duplicates);onSaved(count,{skipped:quickSkipped+duplicates,review:rows.length-duplicates});return;}
+   }
    // Local commit succeeded. Do not leave reusable preview around.
    flight.finish(t);erase();dialog.close();onSaved(count);
   }catch(e){if(current(g,t))error.textContent=e.message;}
