@@ -15,20 +15,29 @@ export function intakeKnownKeys(state){
  for(const op of Object.values(state.pending??{}))if(op?.draft&&!op.deleted)add(op.draft);
  return keys;
 }
-function canonicalDraft(data){
+function canonicalDraft(data,allowRelatedUrls=false){
  const title=String(data.title??''),due=String(data.due??''),dueTime=String(data.dueTime??'');
  if(due&&(!/^\d{4}-\d{2}-\d{2}$/.test(due)||Number(due.slice(0,4))<1000))throw Error('期限日は有効な西暦4桁の日付にしてください。');
- const d=cleanDraft(upgradeDraft({title,due,dueTime,category:data.category,tags:data.tags,notes:data.notes,status:'Backlog'}));
+ // Match the normal editor's related-link limits and URL validator. Neither
+ // extraction nor preview ever opens/fetches links.
+ const urls=Array.isArray(data.urls)?data.urls.map(u=>String(u).trim()).filter(Boolean):[];
+ if(urls.length>10||new Set(urls).size!==urls.length)throw Error('関連URLは重複のないURLを最大10件まで指定してください。');
+ if(urls.length>1&&!allowRelatedUrls)throw Error('複数の関連URLにはPASS対応データ規則の確認が必要です。1件に絞るか、対応確認後に登録してください。');
+ const source={title,due,dueTime,category:data.category,tags:data.tags,notes:data.notes,status:'Backlog',url:urls[0]??''};
+ if(urls.length>1)source.relatedUrls=JSON.stringify(urls);
+ const d=cleanDraft(upgradeDraft(source));
  // Only the reviewed fields flow into the normal new-task path. No source memo,
  // warning, fabricated IDs, PASS metadata, or arbitrary properties.
- return {title:d.title,due:d.due,dueTime:d.dueTime,category:d.category,tags:d.tags,notes:d.notes,status:d.status};
+ const draft={title:d.title,due:d.due,dueTime:d.dueTime,category:d.category,tags:d.tags,notes:d.notes,status:d.status,url:d.url};
+ if(urls.length>1)draft.relatedUrls=d.relatedUrls;
+ return draft;
 }
-export function prepareTextIntakeBatch(state,rows){
+export function prepareTextIntakeBatch(state,rows,{allowRelatedUrls=false}={}){
  if(!Array.isArray(rows)||!rows.length||rows.length>50)throw Error('登録する候補を1〜50件選んでください。');
  const keys=intakeKnownKeys(state),drafts=[];
  // Validate the whole batch against the current transaction state before staging.
  for(const row of rows){
-  const draft=canonicalDraft(row.draft);
+  const draft=canonicalDraft(row.draft,allowRelatedUrls);
   const key=intakeKey(draft);
   if(keys.has(key))throw Error('同じタイトル・期限のタスクが既にあります。変更を確認して再解析してください。');
   keys.add(key);
@@ -47,7 +56,7 @@ function warningTexts(value){return Array.isArray(value)?value.map(v=>String(v??
 const requiresReview=w=>!/^(?:年の指定なし：|月の指定なし：|曜日指定：|各候補の注意事項をご確認ください。)/.test(w);
 function categoryNames(state){return [...new Set(categoryEntries(state).map(c=>c.name))];}
 
-export function setupTextIntakeUI({read,session,allowed,save,onSaved}){
+export function setupTextIntakeUI({read,session,allowed,save,onSaved,allowRelatedUrls=()=>false}){
  const dialog=$('textIntakeDialog'),input=$('textIntakeInput'),list=$('textIntakeRows'),summary=$('textIntakeSummary'),error=$('textIntakeError'),global=$('textIntakeWarnings'),parse=$('textIntakeParse'),apply=$('textIntakeApply'),close=$('textIntakeClose');
  const flight=operationGate();
  let openedSession=null,generation=0,rows=[],snapshot=null,known=new Set(),origin=null;
@@ -70,7 +79,7 @@ export function setupTextIntakeUI({read,session,allowed,save,onSaved}){
   let selected=0,duplicates=0,invalid=0;
   for(const r of rows){
    let draft=null,issue='';
-   try{draft=readRow(r);canonicalDraft(draft);if(snapshot)resolveEditorCategory(snapshot,editorCategorySnapshot(snapshot,null,draft.category),draft.category);}catch(e){issue=e.message;}
+   try{draft=readRow(r);canonicalDraft(draft,allowRelatedUrls());if(snapshot)resolveEditorCategory(snapshot,editorCategorySnapshot(snapshot,null,draft.category),draft.category);}catch(e){issue=e.message;}
    const key=draft?intakeKey(draft):null;
    const dup=!!key&&seen.has(key);
    if(key)seen.add(key);
@@ -90,7 +99,7 @@ export function setupTextIntakeUI({read,session,allowed,save,onSaved}){
  function readRow(r){
   if([r.due,r.time].some(n=>n.validity.badInput||n.validity.rangeOverflow||n.validity.rangeUnderflow))throw Error('日付と時刻を確認してください。');
   if(!r.category.value)throw Error('カテゴリを選択してください。');
-  return {title:r.title.value,due:r.due.value,dueTime:r.time.value,category:r.category.value,tags:r.tags.value,notes:r.notes.value};
+  return {title:r.title.value,due:r.due.value,dueTime:r.time.value,category:r.category.value,tags:r.tags.value,notes:r.notes.value,urls:r.urls.value.split(/\r?\n/).map(u=>u.trim()).filter(Boolean)};
  }
  function rowNode(item,index,names,globalUncertain){
   const box=el('section','intake-row');box.dataset.index=String(index);box.tabIndex=-1;box.setAttribute('aria-label',(index+1)+'件目の候補');
@@ -102,10 +111,11 @@ export function setupTextIntakeUI({read,session,allowed,save,onSaved}){
   const grid=el('div','intake-fields');grid.append(labeled('期限日（任意）',due),labeled('時刻（任意）',time),labeled('カテゴリ',category));box.append(grid);
   const warnings=warningTexts(item.warnings);if((item.due&&!due.value)||(item.dueTime&&!time.value)){warnings.push('日付・時刻の形式を確認してください。');pick.checked=false;}
   if(warnings.length){const warning=el('ul','intake-warnings');for(const w of warnings)warning.append(el('li','',w));box.append(warning);}
-  const fields=el('details','intake-extra'),tags=field('text',Array.isArray(item.tags)?item.tags.join(', '):item.tags,240),notes=el('textarea');notes.maxLength=2000;notes.rows=2;notes.value=String(item.notes??'');tags.setAttribute('aria-label',(index+1)+'件目のタグ');notes.setAttribute('aria-label',(index+1)+'件目の詳細説明');fields.open=!!(tags.value||notes.value);
-  fields.append(el('summary','','タグ・詳細・原文'),labeled('タグ（カンマ区切り）',tags),labeled('詳細説明',notes),el('p','foot','原文（登録しません）'),el('pre','intake-source',String(item.source??'')));box.append(fields);
+  const fields=el('details','intake-extra'),tags=field('text',Array.isArray(item.tags)?item.tags.join(', '):item.tags,240),notes=el('textarea'),urls=el('textarea');notes.maxLength=2000;notes.rows=2;notes.value=String(item.notes??'');tags.setAttribute('aria-label',(index+1)+'件目のタグ');notes.setAttribute('aria-label',(index+1)+'件目の詳細説明');
+  urls.rows=2;urls.maxLength=24600;urls.value=Array.isArray(item.urls)?item.urls.map(u=>String(u)).join('\n'):'';urls.spellcheck=false;urls.setAttribute('aria-label',(index+1)+'件目の関連URL');urls.className='intake-urls';fields.open=!!(tags.value||notes.value||urls.value);
+  fields.append(el('summary','','関連URL・タグ・詳細・原文'),labeled('関連URL（1行1件、最大10件）',urls),labeled('タグ（カンマ区切り）',tags),labeled('詳細説明',notes),el('p','foot','原文（登録しません）'),el('pre','intake-source',String(item.source??'')));box.append(fields);
   const rowError=el('p','form-error');rowError.setAttribute('role','status');rowError.hidden=true;box.append(rowError);
-  const r={box,pick,title,due,time,category,tags,notes,error:rowError,fields:[pick,title,due,time,category,tags,notes]};
+  const r={box,pick,title,due,time,category,tags,notes,urls,error:rowError,fields:[pick,title,due,time,category,tags,notes,urls]};
   for(const n of r.fields)n.addEventListener('input',()=>{if(!flight.busy){error.textContent='';update();}});
   return r;
  }
@@ -132,7 +142,7 @@ export function setupTextIntakeUI({read,session,allowed,save,onSaved}){
  apply.onclick=async()=>{
   if(!dialog.open||!allowed()||flight.busy||!snapshot)return;
   let selection;
-  try{selection=rows.filter(r=>r.pick.checked&&!r.pick.disabled).map(r=>{const draft=readRow(r);canonicalDraft(draft);return {draft,categorySnapshot:editorCategorySnapshot(snapshot,null,draft.category)};});}
+  try{selection=rows.filter(r=>r.pick.checked&&!r.pick.disabled).map(r=>{const draft=readRow(r);canonicalDraft(draft,allowRelatedUrls());return {draft,categorySnapshot:editorCategorySnapshot(snapshot,null,draft.category)};});}
   catch(e){error.textContent=e.message;return;}
   if(!selection.length)return;
   const g=generation,t=flight.begin();busy(true);error.textContent='';

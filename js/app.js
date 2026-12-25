@@ -418,11 +418,11 @@ async function saveTextIntakeBatch(selection,current){
  const guard=()=>{if(g!==session||store!==st||mode!==md||!intakeAllowed()||!current())throw Error('セッション・候補確認の状態が変わりました。');};
  guard();
  const result=await st.mutate(s=>{
-  guard();const drafts=prepareTextIntakeBatch(s,selection);
+  guard();const drafts=prepareTextIntakeBatch(s,selection,{allowRelatedUrls:md==='demo'||passReady()});
   for(const draft of drafts){
    const id=uid();if(s.records[id]||s.pending[id])throw Error('タスクIDが重複しました。再試行してください。');
-   // Same new-task schema gate as the normal editor. Intake has no v3-only
-   // fields and is intentionally staged through the existing v2 path.
+   // Single-URL intake uses v2; multiple related URLs use the existing v3
+   // capability gate and stageV2's normal v3 dispatch.
    if(md==='cloud'&&(draft.schemaVersion===3||Object.hasOwn(draft,'relatedUrls'))&&!passReady())throw Error('PASS対応データ規則を確認してください。');
    const op=stageV2(s,id,draft,false,0);if(md==='demo'&&op)mergeRecord(s,compareAndSet(s.records[id],op,Date.now()));
   }
@@ -430,7 +430,7 @@ async function saveTextIntakeBatch(selection,current){
  });
  guard();await refresh();guard();sync?.flush();return result.result;
 }
-const textIntake=setupTextIntakeUI({read:readTransferState,session:()=>session,allowed:intakeAllowed,save:saveTextIntakeBatch,onSaved:n=>notify(n+'件をBacklogへ新規登録しました。'+(mode==='cloud'?'同期状態を確認してください。':''))});
+const textIntake=setupTextIntakeUI({read:readTransferState,session:()=>session,allowed:intakeAllowed,save:saveTextIntakeBatch,allowRelatedUrls:()=>mode==='demo'||passReady(),onSaved:n=>notify(n+'件をBacklogへ新規登録しました。'+(mode==='cloud'?'同期状態を確認してください。':''))});
 $('openTextIntake').onclick=()=>textIntake.open();
 $('openTextIntakeFromEditor').onclick=()=>{
  if(!editing||editing.existing||!intakeAllowed()||!canCloseEditor())return;

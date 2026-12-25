@@ -474,3 +474,5 @@ footer{font-size:10px;letter-spacing:.055em}
  #textIntakeDialog .intake-apply-bar{position:static}
  #textIntakeDialog .intake-apply-bar button{width:100%}
 }
+
+.intake-urls{overflow-wrap:anywhere;word-break:break-all;resize:vertical}
