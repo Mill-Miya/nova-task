@@ -42,9 +42,26 @@ export function deadlineCalendarShift(year,month,delta,referenceYear){
  return pos<min||pos>max?null:{year:Math.floor(pos/12),month:pos%12+1};
 }
 
-// One local UI refresh at the next wall-clock day/overdue transition.
-export function nextDateBoundary(tasks,now=new Date()){
+// Done history is presentation-only: the existing server updatedAt is a
+// last-update timestamp, not a separately recorded completion timestamp.
+const DONE_DISPLAY_MS=24*60*60*1000;
+export function doneHistoryProtection(state){
+ const ids=new Set(Object.keys(state?.pending??{}));
+ for(const op of Object.values(state?.passLedger?.items??{})){
+  if(op?.taskId&&['queued','pending','conflict','unknown'].includes(op.state))ids.add(op.taskId);
+ }
+ return ids;
+}
+function doneVisibilityBoundary(t,protectedIds){
+ if(t?.status!=='Done'||t.deleted||t.trashed||t.archived||t._pending||protectedIds.has(t.id)||!Number.isSafeInteger(t.updatedAt)||t.updatedAt<=0)return null;
+ return t.updatedAt+DONE_DISPLAY_MS;
+}
+export function agedDone(t,now=Date.now(),protectedIds=new Set()){
+ const at=doneVisibilityBoundary(t,protectedIds);return at!==null&&at<=now;
+}
+// One local UI refresh at the next wall-clock day/overdue/completion transition.
+export function nextDateBoundary(tasks,now=new Date(),protectedIds=new Set()){
  const day=localDay(now),midnight=new Date(now);midnight.setDate(midnight.getDate()+1);midnight.setHours(0,0,0,0);let next=midnight.getTime();
- for(const t of tasks){if(t.deleted||t.status==='Done'||t.due!==day||!/^([01]\d|2[0-3]):[0-5]\d$/.test(t.dueTime??''))continue;const [hour,minute]=t.dueTime.split(':').map(Number),due=new Date(now);due.setHours(hour,minute+1,0,0);const at=due.getTime();if(at>now.getTime()&&at<next)next=at;}
+ for(const t of tasks){const hideAt=doneVisibilityBoundary(t,protectedIds);if(hideAt!==null&&hideAt>now.getTime()&&hideAt<next)next=hideAt;if(t.deleted||t.status==='Done'||t.due!==day||!/^([01]\d|2[0-3]):[0-5]\d$/.test(t.dueTime??''))continue;const [hour,minute]=t.dueTime.split(':').map(Number),due=new Date(now);due.setHours(hour,minute+1,0,0);const at=due.getTime();if(at>now.getTime()&&at<next)next=at;}
  return next;
 }

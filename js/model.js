@@ -34,7 +34,7 @@ export function allTasks(state){
  return Object.values(merged);
 }
 export function filterTasks(tasks,{scope='active',category='',priority='',tag='',keyword='',sort='priority'}={}){
- let list=tasks.filter(t=>!t.deleted&&(scope==='trash'?t.trashed===true:scope==='archive'?t.archived===true&&!t.trashed:!t.archived&&!t.trashed));
+ let list=tasks.filter(t=>!t.deleted&&(scope==='trash'?t.trashed===true:scope==='archive'?t.archived===true&&!t.trashed:scope==='history'?t.status==='Done'&&!t.trashed:!t.archived&&!t.trashed));
  const q=keyword.trim().toLocaleLowerCase();
  list=list.filter(t=>(!category||t.category===category)&&(!priority||t.priority===priority)&&(!tag||String(t.tags??'').split(', ').includes(tag))&&(!q||[t.title,t.notes,t.category,t.tags,t.url,t.relatedUrls,...decodeSubtasks(t.subtasks).map(x=>x.title)].some(x=>String(x??'').toLocaleLowerCase().includes(q))));
  const due=t=>t.due?t.due+'T'+(t.dueTime||'23:59'):'9999';
