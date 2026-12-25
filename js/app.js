@@ -4,6 +4,7 @@ import {buildWidgetProjection} from './widget-projection.js';
 import {dueFilter,overdue,sanitizedDiagnostics,canReorderSnapshot,operationGate,dialogViewport,resolveMMDD,deadlineCalendarMonth,deadlineCalendarShift,nextDateBoundary} from './ui-helpers.js';
 import {setupKanbanDrag} from './kanban-drag.js';
 import {setupTransferUI} from './transfer-ui.js';
+import {setupTextIntakeUI,prepareTextIntakeBatch} from './text-intake-ui.js';
 import {prepareBatchRestore} from './backup.js';
 import {previewImport,queueImport,discardPassConflict,ledgerSnapshot,conflictTrashPlan,resolveConflictTrash,quarantineUnknownPass} from './pass-ledger.js';
 import * as categoryModel from './category.js';
@@ -17,7 +18,7 @@ let mobileLane='To Do',mobileStatsOpen=false,mobileMonthGrid=false,mobileEditorS
 const phoneLayout=matchMedia('(max-width:760px)');
 let scope=phoneLayout.matches?'dashboard':'active',view=phoneLayout.matches?'list':'kanban',month=new Date(),dragId=null,authCheck=0,moveSnapshot=null,editorOrigin=null,moveOrigin=null,diagnosticText='',swRegistration=null;
 const editorFlight=operationGate(),moveFlight=operationGate(),quickFlight=operationGate(),dashboardBusy=new Set();
-const editorControls=['saveTask','deleteTask','archiveTask','restoreTask','duplicateTask','closeDialog'];
+const editorControls=['saveTask','deleteTask','archiveTask','restoreTask','duplicateTask','closeDialog','openTextIntakeFromEditor'];
 function editorBusy(value){if(value)closeDueCalendar(false);$('dueCalendarToggle').disabled=value;for(const id of editorControls)$(id).disabled=value;for(const field of $('taskForm').querySelectorAll('input,textarea,select,#addSubtask,.subtask-row button,.tag-chip'))field.disabled=value;}
 function moveBusy(value){for(const id of ['moveApply','closeMove','moveStatus','moveBefore'])$(id).disabled=value;}
 function widgetAutoContext(){
@@ -32,7 +33,7 @@ const gate=text=>$('gateMessage').textContent=text;
 function options(select,values){select.replaceChildren(...values.map(v=>{const n=elt('option','',v);n.value=v;return n;}));}
 options($('taskStatus'),STATUSES);options($('moveStatus'),STATUSES);options($('laneJump'),['',...STATUSES]);$('laneJump').firstChild.textContent='選択してください';for(const v of STATUSES){const b=elt('div','',v);b.dataset.dropStatus=v;$('touchDropBar').append(b);}
 function clearSession(){
- stopDateRefresh();
+ stopDateRefresh();textIntake.reset();
  editorFlight.reset();moveFlight.reset();quickFlight.reset();$('quickSubmit').disabled=false;dashboardBusy.clear();editorBusy(false);moveBusy(false);selectMobileLane('To Do');closeMobileMenu();setFilterDisclosure(false);clearWidgetExport();
  widgetPublisher.reset();projectionPublisher.reset();++session;touchDrag.cancel();dragId=null;moveSnapshot=null;editorOrigin=null;moveOrigin=null;diagnosticText='';$('diagnosticsOutput').textContent='';$('diagnosticsCopy').disabled=true;$('diagnosticsStatus').textContent='';if($('moveDialog').open)$('moveDialog').close();sync?.stop();sync=null;store?.close();store=null;mode=null;state=blankState();editing=null;
  if($('taskDialog').open)$('taskDialog').close();
@@ -260,7 +261,7 @@ function relatedLinks(){return $('multiURLWrap').hidden?[$('relatedURL').value.t
 function updateSafeLink(){$('safeLink').replaceChildren();for(const value of relatedLinks().slice(0,10))if(allowedURL(value)){const a=elt('a','','関連URLを開く: '+value);a.href=value;a.target='_blank';a.rel='noopener noreferrer';const p=elt('p');p.append(a);$('safeLink').append(p);}}
 function formatDate(n){return Number.isFinite(n)&&n>0?new Date(n).toLocaleString('ja-JP'):'不明';}
 function openEditor(id=null,continuous=false){
- if(!store||editorFlight.busy||$('taskDialog').open)return;const t=id?visibleTasks().find(t=>t.id===id&&!t.deleted):null;if(id&&!t)return;
+ if(!store||editorFlight.busy||$('taskDialog').open||$('textIntakeDialog').open)return;const t=id?visibleTasks().find(t=>t.id===id&&!t.deleted):null;if(id&&!t)return;
  if(id&&state.pending[id]?.state==='conflict'){
   const opId=state.pending[id].opId,actions=[...$('conflictList').querySelectorAll('[data-conflict-action]')].filter(n=>n.dataset.conflictOp===opId);
   const target=actions.find(n=>n.dataset.conflictAction==='trash')??actions.find(n=>n.dataset.conflictAction==='discard')??actions.find(n=>n.dataset.conflictAction==='pass');
@@ -273,7 +274,7 @@ function openEditor(id=null,continuous=false){
  if(t?.schemaVersion===3&&mode==='cloud'&&!passReady()){notify('PASS対応データ規則が確認できないため、このタスクの編集を停止しています。');return;}
  const pending=state.pending[id];if(pending&&(pending.state!=='pending'||pending.attempted!==false)){if(pending.pass){notify('PASSの送信結果を確認してください。条件を満たす未確定記録は、証拠を保全して通常操作を復旧できます。');nav('transfer');requestAnimationFrame(()=>$('passHistory').scrollIntoView({block:'start'}));}else notify('送信済みの可能性があるタスクまたは競合中です。同期後に編集できます。');return;}
  $('editorDetails').open=!phoneLayout.matches;$('mobileEssentials').open=!phoneLayout.matches;$('continueAddWrap').hidden=!!t;$('continueAdd').checked=!t&&continuous;editing={id:id??uid(),baseRev:t?.rev??0,pendingOpId:pending?.opId??null,existing:!!t,priority:t?.priority??'P2'};$('dialogTitle').textContent=t?'タスク編集':'タスク追加';$('formError').textContent='';$('deleteTask').hidden=!t||t.trashed===true;$('archiveTask').hidden=!t||t.trashed===true;$('duplicateTask').hidden=!t;$('restoreTask').hidden=!t||(t.trashed!==true&&t.archived!==true);
- $('mobileTaskManagement').hidden=!phoneLayout.matches||!t;
+ $('mobileTaskManagement').hidden=!phoneLayout.matches||!t;$('openTextIntakeFromEditor').hidden=!!t;
  if(t)$('archiveTask').textContent=t.archived?'アーカイブ解除':'アーカイブ';
  for(const [key,input] of [['title','title'],['notes','notes'],['status','taskStatus'],['dueTime','dueTime'],['category','category'],['tags','tags'],['url','relatedURL']])$(input).value=t?.[key]??({status:'Backlog',category:$('categoryFilter').value||'その他'}[key]??'');
  editing.categorySnapshot=editorCategorySnapshot(state,t,$('category').value);
@@ -411,6 +412,31 @@ async function quarantineTaskPass(plan){
  if(!owner())throw Error('セッションが変わりました。');await refresh();sync?.flush();return true;
 }
 const transfer=setupTransferUI({read:readTransferState,session:()=>session,restore:restoreTransferBatch,passReady,previewPass:previewTaskPass,applyPass:applyTaskPass,discardPass:discardTaskPass,quarantinePass:quarantineTaskPass});
+function intakeAllowed(){return !!store&&!$('workspace').hidden&&(mode==='demo'||mode==='cloud'&&isOwner(api?.auth?.currentUser));}
+async function saveTextIntakeBatch(selection,current){
+ const g=session,st=store,md=mode;
+ const guard=()=>{if(g!==session||store!==st||mode!==md||!intakeAllowed()||!current())throw Error('セッション・候補確認の状態が変わりました。');};
+ guard();
+ const result=await st.mutate(s=>{
+  guard();const drafts=prepareTextIntakeBatch(s,selection);
+  for(const draft of drafts){
+   const id=uid();if(s.records[id]||s.pending[id])throw Error('タスクIDが重複しました。再試行してください。');
+   // Same new-task schema gate as the normal editor. Intake has no v3-only
+   // fields and is intentionally staged through the existing v2 path.
+   if(md==='cloud'&&(draft.schemaVersion===3||Object.hasOwn(draft,'relatedUrls'))&&!passReady())throw Error('PASS対応データ規則を確認してください。');
+   const op=stageV2(s,id,draft,false,0);if(md==='demo'&&op)mergeRecord(s,compareAndSet(s.records[id],op,Date.now()));
+  }
+  return drafts.length;
+ });
+ guard();await refresh();guard();sync?.flush();return result.result;
+}
+const textIntake=setupTextIntakeUI({read:readTransferState,session:()=>session,allowed:intakeAllowed,save:saveTextIntakeBatch,onSaved:n=>notify(n+'件をBacklogへ新規登録しました。'+(mode==='cloud'?'同期状態を確認してください。':''))});
+$('openTextIntake').onclick=()=>textIntake.open();
+$('openTextIntakeFromEditor').onclick=()=>{
+ if(!editing||editing.existing||!intakeAllowed()||!canCloseEditor())return;
+ const g=session;$('taskDialog').close();requestAnimationFrame(()=>{if(g===session&&!$('taskDialog').open)textIntake.open();});
+};
+
 $('demo').onclick=()=>enter('demo');
 $('logout').onclick=async()=>{if(mode==='demo'){clearSession();status('デモ終了');gate(configured?'Googleでログインするか端末内デモを開いてください。':'未接続：独立Firebaseプロジェクトの設定が必要です。');return;}try{const g=session,currentStore=store;const latest=await currentStore.read();if(g!==session)return;if(Object.keys(latest.pending).length||Object.keys(latest.categoryPending??{}).length){notify('未送信または競合中のデータがあります。解消してからログアウトしてください。');return;}sync?.stop();await api.logout();api.clearOwner?.();clearSession();status('ログアウト済み');}catch(e){notify('ログアウトエラー: '+e.message);}};
 const configured=['apiKey','authDomain','databaseURL','projectId','appId'].every(k=>typeof firebaseConfig[k]==='string'&&firebaseConfig[k]);

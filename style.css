@@ -447,3 +447,30 @@ footer{font-size:10px;letter-spacing:.055em}
  #workspace[data-scope=active] .board:not(.list-mode):not(.calendar-mode) .task-card[draggable=true]>.card{cursor:grab}
  #workspace[data-scope=active] .board:not(.list-mode):not(.calendar-mode) .task-card[draggable=true].dragging>.card{cursor:grabbing}
 }
+
+/* Text intake: one direct desktop action, one route inside the compact phone editor. */
+.task-add-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.intake-entry{min-height:42px;margin:0 0 3px}
+#textIntakeDialog{width:min(760px,calc(100% - 24px));overflow-x:hidden}
+#textIntakeDialog label{margin:7px 0;min-width:0}
+#textIntakeDialog input,#textIntakeDialog select,#textIntakeDialog textarea{min-width:0;max-width:100%}
+#textIntakeInput{resize:vertical}
+.intake-row{padding:12px;margin:10px 0;border:1px solid var(--line);border-radius:9px;min-width:0}
+.intake-row-head label{display:flex;gap:8px;align-items:center;font-weight:650;color:var(--text);min-height:36px}
+.intake-row-head input[type=checkbox]{width:20px;min-width:20px;min-height:20px;height:20px;margin:0;accent-color:var(--blue)}
+.intake-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:start}
+.intake-warnings{overflow-wrap:anywhere;padding-left:22px;font-size:13px;color:var(--orange);line-height:1.5}
+.intake-duplicate{border-color:var(--danger)}
+.intake-extra summary{color:var(--muted);font-size:13px;cursor:pointer;min-height:36px;padding:9px 0}
+.intake-source{font:inherit;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:110px;overflow:auto;color:var(--muted);margin:0;background:var(--surface);border-radius:6px;padding:8px}
+.intake-apply-bar{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap;position:sticky;bottom:0;background:var(--panel);padding:10px 0 1px;border-top:1px solid var(--line)}
+.intake-apply-bar p{margin:0}
+@media(max-width:760px){
+ .task-add-actions{display:none}
+ #textIntakeDialog{padding:16px;max-height:calc(var(--nova-visible-height,100dvh) - 24px)}
+ #textIntakeDialog .intake-fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ .intake-fields label:last-child{grid-column:1/-1}
+ #textIntakeDialog .intake-row{padding:10px}
+ #textIntakeDialog .intake-apply-bar{position:static}
+ #textIntakeDialog .intake-apply-bar button{width:100%}
+}
