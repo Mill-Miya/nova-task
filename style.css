@@ -454,6 +454,7 @@ footer{font-size:10px;letter-spacing:.055em}
 #textIntakeDialog{width:min(760px,calc(100% - 24px));overflow-x:hidden}
 #textIntakeDialog label{margin:7px 0;min-width:0}
 #textIntakeDialog input,#textIntakeDialog select,#textIntakeDialog textarea{min-width:0;max-width:100%}
+#textIntakeDialog .intake-fields input[type=date],#textIntakeDialog .intake-fields input[type=time]{display:block;width:100%;min-width:0;max-width:100%;-webkit-appearance:none;appearance:none;text-align:left}
 #textIntakeInput{resize:vertical}
 .intake-row{padding:12px;margin:10px 0;border:1px solid var(--line);border-radius:9px;min-width:0}
 .intake-row-head label{display:flex;gap:8px;align-items:center;font-weight:650;color:var(--text);min-height:36px}
@@ -468,7 +469,7 @@ footer{font-size:10px;letter-spacing:.055em}
 @media(max-width:760px){
  .task-add-actions{display:none}
  #textIntakeDialog{padding:16px;max-height:calc(var(--nova-visible-height,100dvh) - 24px)}
- #textIntakeDialog .intake-fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ #textIntakeDialog .intake-fields{grid-template-columns:minmax(0,1fr);gap:6px}
  .intake-fields label:last-child{grid-column:1/-1}
  #textIntakeDialog .intake-row{padding:10px}
  #textIntakeDialog .intake-apply-bar{position:static}

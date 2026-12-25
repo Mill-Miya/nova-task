@@ -170,7 +170,12 @@ export function parseTaskText(input,{now=new Date(),categories=[]}={}){
   for(const r of [...strips]){const m=s.slice(r.end).match(/^\s*(?:までに|まで|締切|〆切|期限)(?:\s*[:：])?/u);if(m)strips.push({start:r.end,end:r.end+m[0].length});const p=s.slice(0,r.start).match(/(?:提出期限|受付期限|応募期限|期限時刻|期限|締切|〆切|期日|提出日|日時|時刻|時間)\s*[:：]?\s*$/u);if(p)strips.push({start:r.start-p[0].length,end:r.start});}
   let title=titleFrom(stripRanges(s,strips));if(linkOnly(s))title='';else if(linkMatches.length)title=title.replace(/^の(?=[^\s])/u,'');if(!title){if(linkMatches.length)ws.push('URLだけではタスクの内容を確定できません。タイトルを入力してください。');else{title=s;ws.push('タイトルを抽出できませんでした。内容を修正してください。');}}
   if(title.length>120)ws.push('タイトルが120文字を超えています。短く修正してください。');
-  if(!taskLike(title))ws.push('タスク名が明確ではない可能性があります。内容を確認してください。');
+  // A single resolved date plus a named event is already a usable task.
+  // Do not require a verb or a dictionary match (e.g. 28日 見学).
+  // Keep empty/placeholder, question-like and leftover date/condition text
+  // under review; the independent date/time/link/recurrence warnings still apply.
+  const datedEvent=!!due&&/[\p{L}]/u.test(title)&&!/[?？<>、,]/u.test(title)&&!/(?:来週|再来週|今週|来月|再来月|今月|未定|不明|近日|今度|次回|候補|かも|予定なし|または|もしくは|より前|より後|以降|以前|前後|頃|あたり)/u.test(title)&&!(/^(?:予定|日時|時間|期限|締切|メモ|詳細|備考|その他|タスク|イベント)$/u.test(title));
+  if(!taskLike(title)&&!datedEvent)ws.push('タスク名が明確ではない可能性があります。内容を確認してください。');
   items.push({title,due,dueTime,category,tags:tagText,notes:'',urls:links,source,warnings:[...new Set(ws)]});
  }
  if(!items.length)warnings.push('登録できる候補がありません。');
