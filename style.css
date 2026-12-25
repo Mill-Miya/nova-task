@@ -514,3 +514,10 @@ body:has(#gate:not([hidden])) .top #theme{display:none}
  .mobile-nav #mobileKanbanNav{font-size:12px}
  body:has(#gate:not([hidden])) .top #mobileMore{display:none}
 }
+
+/* Local task kind: simple events use a binary state; progress keeps existing workflow. */
+.task-mode-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 10px}
+.task-mode-row label{min-width:0}.task-mode-row select{width:100%;min-width:0;max-width:100%}
+.task-kind-hint{grid-column:1/-1;margin:0 0 8px;color:var(--muted);font-size:12px}
+.touch-drop-bar{grid-template-columns:repeat(var(--touch-drop-columns,5),minmax(0,1fr))}
+@media(max-width:760px){#taskForm .task-mode-row label{margin:6px 0}.task-mode-row select{min-height:44px;font-size:16px}}

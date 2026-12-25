@@ -1,6 +1,6 @@
 import {parseTaskText} from './text-intake.js';
 import {categoryEntries,cleanDraft,upgradeDraft,editorCategorySnapshot,resolveEditorCategory} from './model.js';
-import {operationGate} from './ui-helpers.js';
+import {operationGate,newTaskStatus} from './ui-helpers.js';
 
 // A memo is input data, never executable. Matching deliberately ignores category
 // and time: the same title on the same date deserves review, not another task.
@@ -23,7 +23,7 @@ function canonicalDraft(data,allowRelatedUrls=false){
  const urls=Array.isArray(data.urls)?data.urls.map(u=>String(u).trim()).filter(Boolean):[];
  if(urls.length>10||new Set(urls).size!==urls.length)throw Error('関連URLは重複のないURLを最大10件まで指定してください。');
  if(urls.length>1&&!allowRelatedUrls)throw Error('複数の関連URLにはPASS対応データ規則の確認が必要です。1件に絞るか、対応確認後に登録してください。');
- const source={title,due,dueTime,category:data.category,tags:data.tags,notes:data.notes,status:'Backlog',url:urls[0]??''};
+ const source={title,due,dueTime,category:data.category,tags:data.tags,notes:data.notes,status:newTaskStatus({title,tags:data.tags}),url:urls[0]??''};
  if(urls.length>1)source.relatedUrls=JSON.stringify(urls);
  const d=cleanDraft(upgradeDraft(source));
  // Only the reviewed fields flow into the normal new-task path. No source memo,
