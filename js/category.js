@@ -1,4 +1,4 @@
-import {uid,mergeRecord,claimPending,compareAndSet,markConflict,discardConflict} from './model.js';
+import {uid,mergeRecord,claimPending,compareAndSet,markConflict,discardConflict,assertConflictRemote} from './model.js';
 // Backward-compatible local extensions: absence means not yet initialized; malformed metadata is not discarded.
 export function categoryState(state){
  for(const key of ['categoryRecords','categoryPending']){if(state[key]===undefined)state[key]={};if(!state[key]||typeof state[key]!=='object'||Array.isArray(state[key]))throw Error('カテゴリ保存データの形式が不正です。');}
@@ -17,4 +17,4 @@ export function claimCategoryPending(state,id,opId){return claimPending(category
 export function mergeCategoryRecord(state,t,advance=false){if(!t||typeof t.name!=='string'||!/^#[0-9a-fA-F]{6}$/.test(t.color??'')||!Number.isSafeInteger(t.order)||t.order<0)throw Error('カテゴリの受信データが不正です。');mergeRecord(categoryState(state),t,advance);}
 export function markCategoryConflict(state,op,remote,reason){markConflict(categoryState(state),op,remote,reason);}
 export function discardCategoryConflict(state,id,opId){discardConflict(categoryState(state),id,opId);}
-export function retryCategoryConflict(state,id,opId,duplicate=false){const c=categoryState(state),op=c.pending[id],old=c.records[id];if(!op||op.opId!==opId||op.state!=='conflict')throw Error('競合情報が更新されました。');if(!duplicate&&(!old||old.deleted))throw Error('削除済みカテゴリはコピーしてください。');delete c.pending[id];return stageCategory(state,duplicate?uid():id,op.draft,duplicate?false:op.deleted,duplicate?0:old.rev);}
+export function retryCategoryConflict(state,id,opId,duplicate=false,expectedRemote=null){const c=categoryState(state),op=c.pending[id],old=c.records[id];if(!op||op.opId!==opId||op.state!=='conflict')throw Error('競合情報が更新されました。');if(!duplicate&&(!old||old.deleted))throw Error('削除済みカテゴリはコピーしてください。');if(!duplicate)assertConflictRemote(old,expectedRemote);delete c.pending[id];return stageCategory(state,duplicate?uid():id,op.draft,duplicate?false:op.deleted,duplicate?0:old.rev);}

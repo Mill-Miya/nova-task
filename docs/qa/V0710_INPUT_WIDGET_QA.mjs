@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import {blankState,stageV2,compareAndSet,mergeRecord,validSyncURL,allowedURL,encodeSubtasks} from '../../js/model.js';
+import {makeBackup,parseBackup,stringifyBackup,planRestore} from '../../js/backup.js';
+import {planImport} from '../../js/pass.js';
+import {WidgetPublisher} from '../../js/widget-publisher.js';
+let n=0;
+for(const [v,ok] of [['',true],['https://example.invalid/a',true],['http://example.invalid/a',true],['https://example.invalid/%20',true],['HTTPS://example.invalid/a',false],['https:example.invalid/a',false],['https://example.invalid/a b',false],['https://u:p@example.invalid/a',false],['javascript:alert(1)',false],['//example.invalid',false]]){assert.equal(validSyncURL(v),ok,v);n++}
+assert(allowedURL('HTTPS://example.invalid/a'));n++;
+assert.throws(()=>encodeSubtasks(Array.from({length:20},()=>({title:'\u0001'.repeat(120),done:false}))),/長すぎ/);n++;
+assert.equal(JSON.parse(encodeSubtasks(Array.from({length:30},()=>({title:'a'.repeat(120),done:false})))).length,30);n++;
+const s=blankState(),id=crypto.randomUUID(),op=stageV2(s,id,{title:'QA legacy'},false,0);mergeRecord(s,compareAndSet(null,op,1000));s.records[id].url='HTTPS://example.invalid/a';
+const b=makeBackup(s);assert.equal(parseBackup(stringifyBackup(b)).tasks[0].draft.url,'HTTPS://example.invalid/a');assert.equal(planRestore(b,blankState()).entries[0].action,'unsupported');n++;
+const repaired=stageV2(s,id,{url:'https://example.invalid/a'},false,1);assert.equal(repaired.draft.url,'https://example.invalid/a');n++;
+const p={protocol:'NOVA-PASS',version:'1.1',transport:'inline',passId:'NOVA-PASS-012345ABCDEF',issuer:'DOTS',recipient:'N.O.V.A. Task',issuedAt:'2026-12-25T00:00:00.000Z',dataType:'task',operation:'task.create',payload:{items:[{source:'DOTS',externalId:'fixture',sourceVersion:1,task:{title:'QA URL',relatedUrls:['HTTPS://example.invalid']}}]}};
+await assert.rejects(planImport(p,{tasks:[],pendingIds:[],passRegistry:[],receipts:[]}));n++;
+let key='a',decision='denied',checks=0,writes=0,status='',ctx=()=>({session:'same',key}),publisher=new WidgetPublisher({context:ctx,read:async()=>blankState(),checkAccess:async()=>{checks++;return decision},publish:async()=>{writes++;return 'write'},status:v=>status=v,clock:()=>Date.parse('2026-12-25T01:00:00Z'),timer:()=>1,cancel:()=>{},midnightGuard:0,hash:async()=> 'a'.repeat(64)});
+publisher.signal();await publisher.run();assert(publisher.blocked&&checks===1&&writes===0);n++;
+decision='allowed';publisher.signal();await publisher.run();assert(publisher.blocked&&checks===1&&writes===0);n++;
+key='b';publisher.signal();await publisher.run();assert.equal(publisher.blocked,false);assert.equal(checks,2);assert.equal(writes,1);n++;
+console.log('PASS input and widget tests',n);

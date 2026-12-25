@@ -39,7 +39,7 @@ function validTimestamp(v) {
 }
 function url(v,path,httpsOnly=false){
  string(v,1,2048,path);
- assert(!/\s/.test(v)&&/^https?:\/\//i.test(v),'HTTP(S) URLのみ使用できます。',path);
+ assert(!/\s/.test(v)&&/^https?:\/\//.test(v),'小文字の http:// または https:// から始まる、空白のないURLのみ使用できます。',path);
  let a;try{a=new URL(v)}catch{fail('INVALID','URLが不正です。',path)}
  assert((httpsOnly?a.protocol==='https:':['http:','https:'].includes(a.protocol))&&!a.username&&!a.password&&!!a.hostname,'安全なURL形式ではありません。',path);
 }

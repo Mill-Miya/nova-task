@@ -7,24 +7,25 @@ export function cleanDraft(d) {
  if(!x.title||x.title.length>120||x.notes.length>2000||x.category.length>60||x.tags.length>240||!STATUSES.includes(x.status)||!PRIORITIES.includes(x.priority)||!validDue(x.due)) throw Error('入力を確認してください（タイトル必須、各文字数・日付の制限あり）');
  if(Number(d.schemaVersion)===2||Number(d.schemaVersion)===3||Object.hasOwn(d,'passSource')||Object.hasOwn(d,'relatedUrls')||['dueTime','url','createdAt','archived','trashed','subtasks','order','categoryId'].some(k=>Object.hasOwn(d,k))){
    const dueTime=String(d.dueTime??'');if(dueTime&&(!x.due||!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(dueTime)))throw Error('期限時刻には期限日も必要です。');
-   const url=String(d.url??'').trim();if(url.length>2048||!allowedURL(url))throw Error('関連URLは http:// または https:// で入力してください。');
+   const url=String(d.url??'').trim();if(url.length>2048||!validSyncURL(url))throw Error('関連URLは小文字の http:// または https:// から始まる、空白のないURLで入力してください。');
    const createdAt=Number(d.createdAt??0),order=Number(d.order??0);if(!Number.isSafeInteger(createdAt)||createdAt<0||!Number.isSafeInteger(order)||order<0)throw Error('日時・並べ替え情報が不正です。');
    Object.assign(x,{schemaVersion:2,dueTime,url,createdAt,order,archived:d.archived===true,trashed:d.trashed===true,subtasks:encodeSubtasks(d.subtasks??[])});
    if(d.categoryId!=null&&d.categoryId!==''){const categoryId=String(d.categoryId);if(!/^[a-zA-Z0-9_-]{1,80}$/.test(categoryId))throw Error('カテゴリID不正');x.categoryId=categoryId;}
  }
  if(Number(d.schemaVersion)===3||Object.hasOwn(d,'passSource')||Object.hasOwn(d,'relatedUrls')){
    x.schemaVersion=3;let links=d.relatedUrls??(x.url?[x.url]:[]);if(typeof links==='string'){if(links.length>40960)throw Error('関連URL容量超過');try{links=JSON.parse(links);}catch{throw Error('関連URL形式不正');}}
-   if(!Array.isArray(links)||links.length>10||new Set(links).size!==links.length||links.some(u=>typeof u!=='string'||!u||u.length>2048||!allowedURL(u)))throw Error('関連URLは最大10件、安全なHTTP(S) URLのみ');if((links[0]??'')!==x.url)throw Error('主URLと関連URLの不一致');x.relatedUrls=JSON.stringify(links);
+   if(!Array.isArray(links)||links.length>10||new Set(links).size!==links.length||links.some(u=>typeof u!=='string'||!u||u.length>2048||!validSyncURL(u)))throw Error('関連URLは最大10件、小文字の http:// または https:// から始まる、空白のないURLのみ');if((links[0]??'')!==x.url)throw Error('主URLと関連URLの不一致');x.relatedUrls=JSON.stringify(links);
    if(d.passSource!==undefined){const m=d.passSource;if(!m||typeof m!=='object'||Array.isArray(m)||Object.keys(m).sort().join(',')!=='externalId,fingerprint,lastPassId,source,sourceVersion'||!/^[A-Z0-9][A-Z0-9._-]{0,63}$/.test(m.source)||!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(m.externalId)||!Number.isInteger(m.sourceVersion)||m.sourceVersion<1||m.sourceVersion>1e9||!/^[a-f0-9]{64}$/.test(m.fingerprint)||!/^NOVA-PASS-[A-F0-9]{12}$/.test(m.lastPassId))throw Error('PASS出典情報が不正です。');x.passSource={...m};}
  }
  return x;
 }
 export function allowedURL(s){if(!s)return true;try{const u=new URL(s);return /^https?:$/.test(u.protocol)&&!u.username&&!u.password;}catch{return false;}}
+export function validSyncURL(s){return s===''||typeof s==='string'&&/^https?:\/\/.+$/.test(s)&&!/\s/.test(s)&&allowedURL(s);}
 export function encodeSubtasks(input){
  let list=input;
  if(typeof input==='string'){if(input.length>12000)throw Error('サブタスクが長すぎます。');try{list=JSON.parse(input);}catch{throw Error('サブタスクの形式が不正です。');}}
  if(!Array.isArray(list)||list.length>30)throw Error('サブタスクは最大30件です。');
- const normal=list.map(t=>{if(!t||typeof t!=='object'||typeof t.title!=='string'||typeof t.done!=='boolean')throw Error('サブタスクの形式が不正です。');const title=t.title.trim();if(!title||title.length>120)throw Error('サブタスクは1〜120文字です。');return {title,done:t.done};});return JSON.stringify(normal);
+ const normal=list.map(t=>{if(!t||typeof t!=='object'||typeof t.title!=='string'||typeof t.done!=='boolean')throw Error('サブタスクの形式が不正です。');const title=t.title.trim();if(!title||title.length>120)throw Error('サブタスクは1〜120文字です。');return {title,done:t.done};});const encoded=JSON.stringify(normal);if(encoded.length>12000)throw Error('サブタスクが長すぎます。');return encoded;
 }
 export function decodeSubtasks(value){try{return JSON.parse(encodeSubtasks(value??[]));}catch{return [];}}
 export function upgradeDraft(t={},opts={}) {return {...t,schemaVersion:2,dueTime:t.dueTime??'',url:t.url??'',createdAt:t.createdAt??(opts.isNew?Date.now():0),order:t.order??(opts.isNew?Date.now():0),archived:t.archived===true,trashed:t.trashed===true,subtasks:t.subtasks??'[]'};}
@@ -62,6 +63,31 @@ export function categoryEntries(state,tasks=resolvedTaskCategories(state)){
  return list.sort((a,b)=>(a.order??0)-(b.order??0)||a.name.localeCompare(b.name)||String(a.id).localeCompare(String(b.id)));
 }
 export function resolveCategorySelection(state,name){const matches=categoryEntries(state).filter(c=>c.name===name);if(matches.length>1)throw Error('同名のカテゴリがあります。カテゴリ設定で名称を分けてください。');return matches[0]?.id??'';}
+const editorCategoryName=value=>String(value??'').trim()||'未分類';
+export function editorCategoryChoice(state,value){
+ const name=editorCategoryName(value);
+ return {name,ids:categoryEntries(state).filter(c=>c.name===name).map(c=>c.id??'').sort()};
+}
+export function editorCategorySnapshot(state,task,value){
+ const originalName=editorCategoryName(value),originalId=task?.categoryId??'';
+ return {existing:!!task,originalName,originalId,linkedKnown:!!originalId&&categoryEntries(state).some(c=>c.id===originalId),choice:editorCategoryChoice(state,value)};
+}
+// Unchanged category text means preserve its original relationship, even if the
+// linked metadata was renamed while a title/note editor was open. Explicit input
+// is bound to the category identities observed when it was entered.
+export function resolveEditorCategory(state,snapshot,value){
+ const name=editorCategoryName(value);
+ if(!snapshot)throw Error('カテゴリの確認情報がありません。再度開いてください。');
+ if(snapshot.existing&&name===snapshot.originalName){
+  const id=snapshot.originalId;
+  const linked=id?categoryEntries(state).find(c=>c.id===id):null;
+  if(id&&snapshot.linkedKnown&&!linked)throw Error('編集中にカテゴリが変更または削除されました。再確認してください。');
+  return {category:linked?.name??name,categoryId:id};
+ }
+ const now=editorCategoryChoice(state,name),prior=snapshot.choice;
+ if(!prior||prior.name!==name||JSON.stringify(prior.ids)!==JSON.stringify(now.ids))throw Error('編集中にカテゴリ候補が変わりました。カテゴリを選び直してください。');
+ return {category:name,categoryId:resolveCategorySelection(state,name)};
+}
 export function categoryList(state,tasks=[]){return [...new Set([...(Array.isArray(state.uiCategories)?state.uiCategories:DEFAULT_CATEGORIES),...tasks.filter(t=>!t.deleted).map(t=>t.category)])];}
 export function stageV2(state,id,draft,deleted=false,expectedRev=0,expectedPendingOpId=null){
  const old=state.records[id],op=expectedPendingOpId&&state.pending[id]?.opId===expectedPendingOpId?state.pending[id]:null;if(old?.schemaVersion===3||op?.draft?.schemaVersion===3||draft.schemaVersion===3||Object.hasOwn(draft,'passSource')||Object.hasOwn(draft,'relatedUrls'))return stageV3(state,id,draft,deleted,expectedRev,expectedPendingOpId);return stage(state,id,upgradeDraft({...old,...op?.draft,...draft},{isNew:!old&&!op}),deleted,expectedRev,expectedPendingOpId);
@@ -116,11 +142,20 @@ export function markConflict(state,op,remote,reason) {
  state.pending[op.id]={...op,state:'conflict',reason};
 }
 export function discardConflict(state,id,opId){const op=state.pending[id];if(op?.pass)throw Error('PASSの競合はPASS確認画面から処理してください。');if(op?.state==='conflict'&&op.opId===opId)delete state.pending[id];else throw Error('競合情報が更新されました。');}
-export function retryConflict(state,id,opId,duplicate=false) {
+export function conflictRemoteVersion(record){
+ if(!record||record.deleted||typeof record.id!=='string'||!Number.isSafeInteger(record.rev)||record.rev<1)return null;
+ return {id:record.id,rev:record.rev,lastOp:record.lastOp??null};
+}
+export function assertConflictRemote(record,expected){
+ const now=conflictRemoteVersion(record);
+ if(!now||!expected||now.id!==expected.id||now.rev!==expected.rev||now.lastOp!==expected.lastOp)throw Error('確認後にクラウドの内容が変わりました。競合情報を再確認してください。');
+}
+export function retryConflict(state,id,opId,duplicate=false,expectedRemote=null) {
  const op=state.pending[id];if(op?.pass)throw Error('PASSの競合はPASS確認画面から処理してください。');if(op?.state!=='conflict'||op.opId!==opId)throw Error('競合情報が更新されました。');
  const old=state.records[id];
  if(duplicate){delete state.pending[id];const copy={...op.draft};delete copy.passSource;return stage(state,uid(),copy,false,0);}
  if(!old||old.deleted)throw Error('対象は削除済みです。コピーとして保存してください。');
+ assertConflictRemote(old,expectedRemote);
  delete state.pending[id];return old.schemaVersion>=2?stageV2(state,id,op.draft,op.deleted,old.rev):stage(state,id,op.draft,op.deleted,old.rev);
 }
 export function stats(tasks,today){

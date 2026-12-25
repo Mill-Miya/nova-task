@@ -23,7 +23,9 @@ export function ledgerSnapshot(state){
  const l=readLedger(state);
  const passRegistry=Object.entries(l.registry).map(([passId,envelopeFingerprint])=>({passId,envelopeFingerprint}));
  const receipts=Object.values(l.items).map(r=>({passId:r.passId,itemIndex:r.itemIndex,envelopeFingerprint:r.envelopeFingerprint,state:r.state==='unknown'?'pending':r.state,taskId:r.taskId}));
- return toPortableSnapshot(state,{passRegistry,receipts});
+ const snapshot=toPortableSnapshot(state,{passRegistry,receipts});
+ snapshot.pendingIds=[...new Set([...snapshot.pendingIds,...Object.values(readPassQuarantine(state)).map(q=>q.entry.taskId)])];
+ return snapshot;
 }
 function requireSession(auth,expected){
  if(typeof auth?.isAuthorized!=='function'||auth.isAuthorized()!==true||typeof auth?.sessionKey!=='function')fail('OWNER_REQUIRED','本人認証済みの保存領域が必要です。');
@@ -59,7 +61,7 @@ export async function queueImport({store,auth,stageTask,capabilities},review,ind
   const queued=[];
   for(let i=0;i<staged.length;i++){
    const cmd=result.commands[i], x=staged[i], rec=cmd.receipt, k=key(rec.passId,rec.itemIndex);
-   if(st.pending[x.id])fail('REVIEW_STALE','未同期変更が存在します。');
+   if(st.pending[x.id]||Object.values(readPassQuarantine(st)).some(q=>q.entry.taskId===x.id))fail('REVIEW_STALE','未同期変更または隔離中のPASSが存在します。');
    if(own(l.items,k)&&!['conflict','failed','skipped'].includes(l.items[k].state))fail('PASS_ALREADY_QUEUED','反映・送信待ち記録が存在します。');
    if(own(l.items,k))l.history.push({...clone(l.items[k]),audit:'requeued'});
    const op=stageTask(st,x.id,x.draft,false,x.expectedRev);
@@ -98,7 +100,7 @@ export class PassWorker {
  async setState(session,e,state,reason,{resolutionAllowed=false,soleAttempt=false}={}){
   if(!this.alive(session))return;
   const changed=await this.store.mutate(st=>{
-   this.guard(session);const l=writableLedger(st);const k=key(e.passId,e.itemIndex),cur=l.items[k];if(!cur||cur.opId!==e.opId||['applied','skipped'].includes(cur.state))return cur?.state;
+   this.guard(session);const l=writableLedger(st);const k=key(e.passId,e.itemIndex),cur=l.items[k];if(!cur||cur.opId!==e.opId||isPassQuarantined(st,cur)||['applied','skipped'].includes(cur.state))return cur?.state;
    // A second tab may have attempted the write since this worker read its snapshot.
    // Definitive no-write evidence is discardable only if no send ever occurred,
    // or the one and only durable send returned a definitive conflict.
@@ -112,14 +114,14 @@ export class PassWorker {
   this.guard(session);
   return this.store.mutate(st=>{
    this.guard(session);const l=writableLedger(st),k=key(e.passId,e.itemIndex),cur=l.items[k];
-   if(!cur||cur.opId!==e.opId||!['queued','pending','unknown'].includes(cur.state)||st.pending[e.taskId]?.opId!==e.opId)fail('REVIEW_STALE','送信待ち記録が変更されました。');
+   if(!cur||cur.opId!==e.opId||isPassQuarantined(st,cur)||!['queued','pending','unknown'].includes(cur.state)||st.pending[e.taskId]?.opId!==e.opId)fail('REVIEW_STALE','送信待ち記録が変更されました。');
    l.items[k]={...cur,state:'pending',mayHaveWritten:true,attemptCount:(cur.attemptCount??(cur.mayHaveWritten?1:0))+1,resolutionAllowed:false};
   });
  }
  async localAck(session,e,receipt,record){
   this.guard(session);
   await this.store.mutate(st=>{
-   this.guard(session);const l=writableLedger(st),k=key(e.passId,e.itemIndex),cur=l.items[k];if(!cur||cur.opId!==e.opId)return;
+   this.guard(session);const l=writableLedger(st),k=key(e.passId,e.itemIndex),cur=l.items[k];if(!cur||cur.opId!==e.opId||isPassQuarantined(st,cur))return;
    if(record&&typeof this.mergeRecord==='function')this.mergeRecord(st,record,false);
    const op=st.pending[e.taskId];if(op?.opId===e.opId)delete st.pending[e.taskId];
    l.items[k]={...cur,state:'applied',appliedRev:receipt.appliedRev,remoteOpId:receipt.opId,reason:''};
@@ -170,7 +172,7 @@ export class PassWorker {
   this.running=true;const counts={applied:0,conflict:0,unknown:0};
   try{
    const snapshot=await this.store.read();this.guard(session);
-   const work=Object.values(readLedger(snapshot).items).filter(x=>['queued','pending','unknown'].includes(x.state));
+   const work=Object.values(readLedger(snapshot).items).filter(x=>['queued','pending','unknown'].includes(x.state)&&!isPassQuarantined(snapshot,x));
    for(const e of work){
     if(!this.alive(session))break;
     try{const result=await this.process(session,e);counts[['applied','conflict','unknown'].includes(result)?result:'unknown']++}
@@ -194,7 +196,7 @@ export async function discardPassConflict({store,auth},passId,itemIndex,{confirm
  const session=requireSession(auth);
  return store.mutate(st=>{
   requireSession(auth,session);const l=writableLedger(st),k=key(passId,itemIndex),entry=l.items[k];
-  if(!entry||entry.state!=='conflict'||entry.resolutionAllowed!==true)fail('RESULT_UNKNOWN','確定した未反映競合のみ解除できます。');
+  if(!entry||entry.state!=='conflict'||entry.resolutionAllowed!==true||isPassQuarantined(st,entry))fail('RESULT_UNKNOWN','確定した未反映競合のみ解除できます。');
   const op=st.pending[entry.taskId];
   if(op&&op.opId!==entry.opId)fail('REVIEW_STALE','別の送信待ち変更があります。');
   skipPassEntry(st,l,k,entry,'本人が現在の値を保持すると選択。');
@@ -218,7 +220,7 @@ export function conflictTrashPlan(st,id,opId){
   if(!entry||entry.state!=='conflict'||entry.resolutionAllowed!==true||entry.taskId!==id||entry.opId!==opId||entry.baseRev!==op.baseRev||entry.passId!==p.passId||entry.itemIndex!==p.itemIndex||!PASS.test(p.passId)||!Number.isInteger(p.itemIndex)||p.itemIndex<0||p.itemIndex>99||!HEX.test(p.envelopeFingerprint)||entry.envelopeFingerprint!==p.envelopeFingerprint||l.registry[p.passId]!==p.envelopeFingerprint||!HEX.test(p.sourceFingerprint)||entry.sourceFingerprint!==p.sourceFingerprint||!Number.isInteger(p.sourceVersion)||entry.sourceVersion!==p.sourceVersion)
    fail('RESULT_UNKNOWN','PASSの未反映を確定できません。PASS履歴で確認し、再接続後に照合してください。');
  }
- if(Object.entries(l.items).some(([other,e])=>other!==k&&e.taskId===id&&(!['applied','skipped'].includes(e.state))))fail('RESULT_UNKNOWN','このタスクに別の未解決PASSがあります。PASS履歴で確認してください。');
+ if(Object.entries(l.items).some(([other,e])=>other!==k&&e.taskId===id&&!isPassQuarantined(st,e)&&(!['applied','skipped'].includes(e.state))))fail('RESULT_UNKNOWN','このタスクに別の未解決PASSがあります。PASS履歴で確認してください。');
  const remote=st.records[id];
  if(!remote||remote.id!==id||!Number.isSafeInteger(remote.rev)||remote.rev<1||typeof remote.lastOp!=='string'||!remote.lastOp||typeof remote.title!=='string')fail('REVIEW_STALE','現在の正本タスクを確認できません。同期後に再確認してください。');
  return {id,opId,title:remote.title,clearOnly:remote.deleted===true||remote.trashed===true,needsPassSchema:remote.schemaVersion===3||op.draft?.schemaVersion===3,pass:!!p,proof:canonical({op,remote,entry})};
@@ -242,5 +244,42 @@ export async function resolveConflictTrash({store,auth,canStageV3,demo=false},pl
    if(demo){const next=compareAndSet(remote,staged,Date.now());if(!next)fail('REVIEW_STALE','正本が変更されました。');mergeRecord(st,next);}
   }
   return {id:fresh.id,clearOnly:fresh.clearOnly};
+ });
+}
+
+// Unknown is NOT a failed/no-write result. Preserve the original evidence and
+// stop local automatic attempts only after a newer canonical revision proves
+// that the exact original PASS's provenance survived later edits. Never ack.
+export function readPassQuarantine(st){
+ const q=st.passQuarantine;if(q===undefined)return {};
+ if(!isObj(q))fail('LEDGER_CORRUPT','PASS隔離記録が不正です。');
+ const l=readLedger(st);for(const [k,v] of Object.entries(q)){
+  const e=v?.entry,o=v?.op,r=v?.remote,cur=l.items[k];
+  if(!isObj(v)||!Number.isSafeInteger(v.at)||!e||!o||!r||!cur||k!==key(e.passId,e.itemIndex)||cur.opId!==e.opId||cur.taskId!==e.taskId||e.state!=='unknown'||o.opId!==e.opId||o.id!==e.taskId||r.id!==e.taskId||r.rev<=e.baseRev+1||!hasRemoteProof(r,e))fail('LEDGER_CORRUPT','PASS隔離証拠の対応が不正です。');
+  const p=o.pass;
+  if(e.resolutionAllowed===true||e.mayHaveWritten!==true||o.attempted!==true||o.state!=='pending'||o.baseRev!==e.baseRev||!p||p.passId!==e.passId||p.itemIndex!==e.itemIndex||p.envelopeFingerprint!==e.envelopeFingerprint||p.sourceFingerprint!==e.sourceFingerprint||p.sourceVersion!==e.sourceVersion||cur.baseRev!==e.baseRev||cur.passId!==e.passId||cur.itemIndex!==e.itemIndex||cur.envelopeFingerprint!==e.envelopeFingerprint||cur.sourceFingerprint!==e.sourceFingerprint||cur.sourceVersion!==e.sourceVersion||cur.source!==e.source||cur.externalId!==e.externalId||!['unknown','applied'].includes(cur.state)||l.registry[e.passId]!==e.envelopeFingerprint||!hasRemoteProof({...o.draft,id:e.taskId,rev:e.baseRev+1},e))fail('LEDGER_CORRUPT','PASS隔離証拠の照合に失敗しました。');
+ }return q;
+}
+export function isPassQuarantined(st,e){return own(readPassQuarantine(st),key(e.passId,e.itemIndex));}
+export function quarantinePassPlan(st,passId,itemIndex){
+ const l=readLedger(st),k=key(passId,itemIndex),e=l.items[k];
+ if(!e||e.state!=='unknown'||e.resolutionAllowed===true||e.mayHaveWritten!==true||isPassQuarantined(st,e))fail('RESULT_UNKNOWN','隔離対象は未確定の送信試行のみです。');
+ const o=st.pending[e.taskId],p=o?.pass,r=st.records[e.taskId];
+ if(!p||o.state!=='pending'||o.attempted!==true||o.id!==e.taskId||o.opId!==e.opId||o.baseRev!==e.baseRev||!Number.isSafeInteger(e.baseRev)||e.baseRev<0||!Number.isInteger(itemIndex)||itemIndex<0||itemIndex>99||!PASS.test(passId)||e.passId!==passId||e.itemIndex!==itemIndex||p.passId!==passId||p.itemIndex!==itemIndex||!HEX.test(p.envelopeFingerprint)||e.envelopeFingerprint!==p.envelopeFingerprint||l.registry[passId]!==p.envelopeFingerprint||!HEX.test(p.sourceFingerprint)||e.sourceFingerprint!==p.sourceFingerprint||!Number.isInteger(p.sourceVersion)||e.sourceVersion!==p.sourceVersion||!hasRemoteProof({...o.draft,id:e.taskId,rev:e.baseRev+1},e))fail('REVIEW_STALE','元の送信案とPASS台帳が一致しません。');
+ if(!r||!Number.isSafeInteger(r.rev)||r.rev<=e.baseRev+1||typeof r.lastOp!=='string'||!r.lastOp||!hasRemoteProof(r,e))fail('RESULT_UNKNOWN','同じPASS出典を保持した新しい正本を確認できません。再接続による照合を継続してください。');
+ return {passId,itemIndex,taskId:e.taskId,title:r.title,baseRev:e.baseRev,remoteRev:r.rev,proof:canonical({e,o,r})};
+}
+export async function quarantineUnknownPass({store,auth},plan,{confirmed=false}={}){
+ if(confirmed!==true)fail('APPROVAL_REQUIRED','未確定PASSの隔離を本人が承認してください。');
+ const session=requireSession(auth);
+ return store.mutate(st=>{
+  requireSession(auth,session);if(auth.canResolve?.()!==true)fail('OWNER_REQUIRED','本人確認と初回同期・接続が必要です。');
+  const fresh=quarantinePassPlan(st,plan.passId,plan.itemIndex);if(!equal(fresh,plan))fail('REVIEW_STALE','PASSまたは正本が更新されました。再確認してください。');
+  const k=key(fresh.passId,fresh.itemIndex),l=writableLedger(st),e=l.items[k];
+  if(st.passQuarantine===undefined)st.passQuarantine={};
+  st.passQuarantine[k]={at:Date.now(),entry:clone(e),op:clone(st.pending[e.taskId]),remote:clone(st.records[e.taskId])};
+  delete st.pending[e.taskId];readPassQuarantine(st);
+  // Keep receipt untouched in unknown; no cloud writes or new receipts here.
+  return {taskId:e.taskId,state:'unknown',quarantined:true};
  });
 }

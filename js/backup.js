@@ -192,6 +192,34 @@ function ledgerSnapshots(state){
  }),registry,receipts);
  return {registry,receipts,history};
 }
+// Quarantined unknown PASS evidence is exported independently of pending drafts.
+// It is audit data only: never converted into restore commands or receipts.
+function quarantineRow(q,a){
+ obj(q,['at','entry','op','opId','attempted','opReason','remote','remoteLastOp'],'PASS隔離証拠',['at','entry','op','opId','attempted','remote','remoteLastOp']);
+ const e=receipt(q.entry),o=q.op,r=q.remote;
+ obj(o,['id','baseRev','deleted','state','draft','passContext'],'隔離元案');
+ const op=checkPendingPass({id:id(o.id),baseRev:int(o.baseRev,0,1000000000,'元版'),deleted:bool(o.deleted,'削除予定'),state:one(o.state,['pending'],'隔離元状態'),draft:a.validateDraft(o.draft),passContext:passContext(o.passContext)});
+ obj(r,['id','rev','updatedAt','deleted','draft'],'隔離正本');
+ const remote={id:id(r.id),rev:int(r.rev,1,1000000000,'正本版'),updatedAt:int(r.updatedAt,0,maxTime,'正本日時'),deleted:bool(r.deleted,'正本削除'),draft:a.validateDraft(r.draft)};
+ const m=remote.draft.passSource,p=op.passContext,source=op.draft.passSource;
+ if(e.state!=='unknown'||e.resolutionAllowed===true||e.mayHaveWritten!==true||q.attempted!==true||op.id!==e.taskId||op.baseRev!==e.baseRev||remote.id!==e.taskId||remote.rev<=e.baseRev+1||p.passId!==e.passId||p.itemIndex!==e.itemIndex||p.envelopeFingerprint!==e.envelopeFingerprint||p.sourceFingerprint!==e.sourceFingerprint||p.sourceVersion!==e.sourceVersion||!m||!source||m.source!==e.source||m.externalId!==e.externalId||source.source!==e.source||source.externalId!==e.externalId||m.lastPassId!==e.passId||m.fingerprint!==e.sourceFingerprint||m.sourceVersion!==e.sourceVersion)bad('PASS隔離証拠の対応が不正です。');
+ return {at:int(q.at,0,maxTime,'隔離日時'),entry:e,op,opId:id(q.opId),attempted:true,...(own(q,'opReason')?{opReason:str(q.opReason,0,500,'元案理由')}:{}),remote,remoteLastOp:id(q.remoteLastOp)};
+}
+function quarantineList(rows,a,registry,receipts){
+ if(!Array.isArray(rows)||rows.length>LIMITS.receipts)bad('PASS隔離件数が上限を超えています。');
+ const result=rows.map(q=>quarantineRow(q,a)),rm=new Map(registry.map(r=>[r.passId,r.envelopeFingerprint])),em=new Map(receipts.map(r=>[r.passId+':'+r.itemIndex,r]));
+ uniqueBy(result,q=>q.entry.passId+':'+q.entry.itemIndex,'PASS隔離記録');for(const q of result){const e=q.entry,current=em.get(e.passId+':'+e.itemIndex);if(rm.get(e.passId)!==e.envelopeFingerprint||!current||current.taskId!==e.taskId||current.envelopeFingerprint!==e.envelopeFingerprint||!['unknown','applied'].includes(current.state))bad('PASS隔離と受領・認識記録が不一致です。');}return result;
+}
+function quarantineSnapshots(state,a){
+ if(!own(state,'passQuarantine'))return [];
+ if(!rec(state.passQuarantine))bad('PASS隔離記録が不正です。');
+ return Object.entries(state.passQuarantine).map(([k,q])=>{
+  obj(q,['at','entry','op','remote'],'PASS隔離元');const e=q.entry,o=q.op,r=q.remote;
+  obj(e,[...RECEIPT_FIELDS,'opId','remoteOpId'],'PASS隔離元台帳',RECEIPT_FIELDS.slice(0,5));
+  if(k!==e.passId+':'+e.itemIndex||e.opId!==o.opId)bad('PASS隔離IDが不一致です。');
+  return quarantineRow({at:q.at,entry:receipt(Object.fromEntries(RECEIPT_FIELDS.filter(k=>own(e,k)).map(k=>[k,e[k]]))),op:pendingTask(o,a),opId:o.opId,attempted:o.attempted,...(own(o,'reason')?{opReason:o.reason}:{}),remote:outputTask(r,a),remoteLastOp:r.lastOp},a);
+ });
+}
 function outputTask(r,a){
  return {id:id(r.id),rev:int(r.rev,1,1000000000,'更新バージョン'),updatedAt:int(r.updatedAt,0,maxTime,'更新日時'),deleted:bool(r.deleted,'削除状態'),draft:objectToDraft(r,a)};
 }
@@ -240,7 +268,7 @@ function canon(v){
 function uniqueBy(a,key,label){const seen=new Set();for(const x of a){const k=key(x);if(k==null)continue;if(seen.has(k))bad(label+' が重複しています。');seen.add(k);}}
 function validateBackupObject(b,adapter){
  const a=adapterCheck(adapter);
- obj(b,['format','version','taskModel','exportedAt','tasks','pending','categories','categoryPending','passReceipts','passRegistry','passHistory'],'バックアップ',['format','version','taskModel','exportedAt','tasks','pending']);
+ obj(b,['format','version','taskModel','exportedAt','tasks','pending','categories','categoryPending','passReceipts','passRegistry','passHistory','passQuarantine'],'バックアップ',['format','version','taskModel','exportedAt','tasks','pending']);
  if(b.format!==FORMAT||b.version!==VERSION||(b.taskModel!==a.model&&!a.compatibleModels?.includes(b.taskModel)))bad('未対応のバックアップ規格・バージョンです。');
  // Older declared formats are checked using the older schema, not upgraded by trusting extra data.
  const schema=b.taskModel===MODEL?defaultAdapter:a;
@@ -260,6 +288,7 @@ function validateBackupObject(b,adapter){
  if(own(b,'passRegistry'))extra.passRegistry=registryList(b.passRegistry);
  if(own(b,'passReceipts'))extra.passReceipts=receiptList(b.passReceipts,extra.passRegistry??[]);
  if(own(b,'passHistory'))extra.passHistory=historyList(b.passHistory,extra.passRegistry??[],extra.passReceipts??[]);
+ if(own(b,'passQuarantine'))extra.passQuarantine=quarantineList(b.passQuarantine,schema,extra.passRegistry??[],extra.passReceipts??[]);
  const rmap=new Map((extra.passRegistry??[]).map(r=>[r.passId,r.envelopeFingerprint]));for(const p of pending){if(p.passContext&&rmap.has(p.passContext.passId)&&rmap.get(p.passContext.passId)!==p.passContext.envelopeFingerprint)bad('未完了PASSと認識記録の指紋が不一致です。');}
  return {format:FORMAT,version:VERSION,taskModel:b.taskModel,exportedAt:timestamp(b.exportedAt),tasks,pending,...extra};
 }
@@ -315,6 +344,7 @@ export function makeBackup(state,{adapter=defaultAdapter,filter=null,includePend
  if(snapshots!==null||own(state,'passLedger'))b.passReceipts=[...combined.values()].filter(x=>!filter||relevantIds.has(x.taskId));
  if(own(state,'passLedger')){
   b.passHistory=ledger.history.filter(x=>!filter||relevantIds.has(x.taskId));
+  if(own(state,'passQuarantine'))b.passQuarantine=quarantineSnapshots(state,a).filter(x=>!filter||relevantIds.has(x.entry.taskId));
   const selectedPassIds=new Set([...(b.passReceipts??[]).map(r=>r.passId),...b.passHistory.map(r=>r.passId),...b.pending.filter(p=>p.passContext).map(p=>p.passContext.passId)]);
   b.passRegistry=ledger.registry.filter(r=>!filter||selectedPassIds.has(r.passId));
  }
@@ -357,6 +387,7 @@ function describe(incoming,kind,ctx,a){
  else if(oldSource&&newSource&&newSource.sourceVersion===oldSource.sourceVersion&&(newSource.fingerprint!==oldSource.fingerprint||newSource.lastPassId!==oldSource.lastPassId)){action='source-conflict';reason='外部版が同じですが内容指紋が異なります。';}
  else if(incoming.passContext){action='pass-pending-audit';reason='未完了PASSは履歴のみ。PASS専用の照合・再開手順が必要です。';}
  else if(newSource&&!oldSource&&!a.allowProvenanceRestore){action='source-review';reason='出所を新規登録するため、v3の独立検証を要します。';}
+ else if([incoming.draft.url,...(typeof incoming.draft.relatedUrls==='string'?JSON.parse(incoming.draft.relatedUrls):Array.isArray(incoming.draft.relatedUrls)?incoming.draft.relatedUrls:[])].some(v=>v&&(!/^https?:\/\/.+$/.test(v)||/\s/.test(v)))){action='unsupported';reason='関連URLの形式が現行の保存規則に適合しません。元データを保持し、URLを修正して再確認してください。';}
  else if(duplicates.length){action='duplicate-external';reason='発行元・外部IDが異なる既存IDと重複します。';}
  else if(!local){
   if(incoming.deleted){action='unsupported';reason='永久削除記録は新規書き込みできません。監査用に保持します。';}
@@ -385,7 +416,7 @@ export function planRestore(input,state,{adapter=defaultAdapter}={}){
  const categoryEntries=[...(b.categories??[]).map(x=>describe(x,'category',cctx,categoryAdapter)),...(b.categoryPending??[]).map(x=>describe(x,'category-pending',cctx,categoryAdapter))];
  const categoryCounts={};for(const e of categoryEntries)categoryCounts[e.action]=(categoryCounts[e.action]??0)+1;
  return {backup:b,entries,counts,defaultSelected:entries.filter(x=>x.defaultSelected).map(x=>x.key),categoryEntries,categoryCounts,defaultCategorySelected:categoryEntries.filter(x=>x.defaultSelected).map(x=>x.key),
-  receiptSnapshots:(b.passReceipts??[]).map(r=>({...r,verified:false,restoreState:'audit-only'})),registrySnapshots:(b.passRegistry??[]).map(r=>({...r,verified:false,restoreState:'audit-only'})),historySnapshots:(b.passHistory??[]).map(r=>({...r,verified:false,restoreState:'audit-only'}))};
+  receiptSnapshots:(b.passReceipts??[]).map(r=>({...r,verified:false,restoreState:'audit-only'})),registrySnapshots:(b.passRegistry??[]).map(r=>({...r,verified:false,restoreState:'audit-only'})),historySnapshots:(b.passHistory??[]).map(r=>({...r,verified:false,restoreState:'audit-only'})),quarantineSnapshots:(b.passQuarantine??[]).map(r=>({...r,verified:false,restoreState:'audit-only'}))};
 }
 /** After user approval, rebuild against the latest local transaction snapshot
  * and compare every selected plan entry to its preview. Do not stage on mismatch.

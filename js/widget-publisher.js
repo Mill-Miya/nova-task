@@ -1,7 +1,7 @@
 // Derived aggregate only. No task records, credentials or IDs leave this module.
 // A publication is a clean local sync snapshot, not an atomic snapshot of all clients.
 import {STATUSES} from './model.js';
-import {readLedger} from './pass-ledger.js';
+import {readLedger,readPassQuarantine} from './pass-ledger.js';
 const COUNT_KEYS=['open','doing','today','overdue'];
 const CONTROL_KEYS=['revSum','sourceUpdatedAt','recordCount','fingerprint'];
 const exact=(x,keys)=>x!==null&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
@@ -14,7 +14,7 @@ const validControl=x=>exact(x,CONTROL_KEYS)&&int(x.revSum)&&int(x.sourceUpdatedA
 const validStored=x=>exact(x,['current','control'])&&exact(x.current,['schemaVersion','generatedAt','day','counts'])&&x.current.schemaVersion===1&&int(x.current.generatedAt,1)&&dateKey(x.current.day)&&jstDay(x.current.generatedAt)>=x.current.day&&validCounts(x.current.counts)&&validControl(x.control)&&x.control.sourceUpdatedAt<=x.current.generatedAt;
 export function cleanWidgetState(state){
  if(!state?.records||typeof state.records!=='object'||Array.isArray(state.records)||!state.pending||typeof state.pending!=='object'||Array.isArray(state.pending)||Object.keys(state.pending).length||Object.keys(state.categoryPending??{}).length)return false;
- try{return !Object.values(readLedger(state).items).some(x=>['queued','pending','unknown','conflict'].includes(x.state));}catch{return false;}
+ try{const q=readPassQuarantine(state);return !Object.values(readLedger(state).items).some(x=>{if(!['queued','pending','unknown','conflict'].includes(x.state))return false;const isolated=q[x.passId+':'+x.itemIndex],r=state.records[x.taskId];return !(isolated&&x.state==='unknown'&&r?.id===x.taskId&&Number.isSafeInteger(r.rev)&&r.rev>=isolated.remote.rev);});}catch{return false;}
 }
 const digest=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value)))),b=>b.toString(16).padStart(2,'0')).join('');
 export async function buildWidgetPublication(state,now=Date.now(),hash=digest){
@@ -74,7 +74,7 @@ export class WidgetPublisher {
   const c=this.context();
   if(!c){this.pause();if(!this.blocked)this.status('画面を表示し同期が完了すると集計を更新します。');return;}
   if(this.session!==c.session){this.reset();this.session=c.session;}
-  if(this.key!==c.key){this.clearTimers();this.clockAnchor=null;this.accessDecision=null;++this.epoch;this.key=c.key;this.last=null;}
+  if(this.key!==c.key){this.clearTimers();this.clockAnchor=null;this.accessDecision=null;this.blocked=false;++this.epoch;this.key=c.key;this.last=null;}
   if(this.blocked)return;
   if(this.flight&&this.flight.session===c.session){this.requested=true;++this.epoch;return;}
   if(this.debounce!==null)this.cancel(this.debounce);
