@@ -15,7 +15,7 @@ const today=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+
 let store=null,sync=null,api=null,cloudModule=null,mode=null,state=blankState(),session=0,editing=null,readSeq=0;
 let mobileLane='To Do',mobileStatsOpen=false,mobileMonthGrid=false,mobileEditorSnapshot='';
 const phoneLayout=matchMedia('(max-width:760px)');
-let scope='dashboard',view='kanban',month=new Date(),dragId=null,authCheck=0,moveSnapshot=null,editorOrigin=null,moveOrigin=null,diagnosticText='',swRegistration=null;
+let scope=phoneLayout.matches?'dashboard':'active',view=phoneLayout.matches?'list':'kanban',month=new Date(),dragId=null,authCheck=0,moveSnapshot=null,editorOrigin=null,moveOrigin=null,diagnosticText='',swRegistration=null;
 const editorFlight=operationGate(),moveFlight=operationGate(),quickFlight=operationGate(),dashboardBusy=new Set();
 const editorControls=['saveTask','deleteTask','archiveTask','restoreTask','duplicateTask','closeDialog'];
 function editorBusy(value){if(value)closeDueCalendar(false);$('dueCalendarToggle').disabled=value;for(const id of editorControls)$(id).disabled=value;for(const field of $('taskForm').querySelectorAll('input,textarea,select,#addSubtask,.subtask-row button,.tag-chip'))field.disabled=value;}
@@ -37,7 +37,7 @@ function clearSession(){
  widgetPublisher.reset();projectionPublisher.reset();++session;touchDrag.cancel();dragId=null;moveSnapshot=null;editorOrigin=null;moveOrigin=null;diagnosticText='';$('diagnosticsOutput').textContent='';$('diagnosticsCopy').disabled=true;$('diagnosticsStatus').textContent='';if($('moveDialog').open)$('moveDialog').close();sync?.stop();sync=null;store?.close();store=null;mode=null;state=blankState();editing=null;
  if($('taskDialog').open)$('taskDialog').close();
  $('workspace').hidden=true;$('gate').hidden=false;$('logout').hidden=true;$('board').replaceChildren();$('conflictList').replaceChildren();$('metrics').replaceChildren();$('categoryFilter').replaceChildren();$('categories').replaceChildren();
- for(const id of ['title','notes','category','tags','due','dueMMDD','dueTime','relatedURL','relatedURLs','search','quickTitle','newCategory'])$(id).value='';initDueEditor('');notify('');$('formError').textContent='';$('quickCategory').replaceChildren();$('tagFilter').replaceChildren();for(const id of ['dashboardLists','categoryProgress','categoryItems','subtasks','safeLink','taskTimestamps'])$(id).replaceChildren();scope='dashboard';view=phoneLayout.matches?'list':'kanban';month=new Date();mobileStatsOpen=false;mobileMonthGrid=false;$('mobileStatsToggle').setAttribute('aria-expanded','false');transfer.clear();$('transferCenter').hidden=true;for(const id of ['tagFilter','dueFilter','laneJump'])$(id).value='';$('sortFilter').value='due';
+ for(const id of ['title','notes','category','tags','due','dueMMDD','dueTime','relatedURL','relatedURLs','search','quickTitle','newCategory'])$(id).value='';initDueEditor('');notify('');$('formError').textContent='';$('quickCategory').replaceChildren();$('tagFilter').replaceChildren();for(const id of ['dashboardLists','categoryProgress','categoryItems','subtasks','safeLink','taskTimestamps'])$(id).replaceChildren();scope=phoneLayout.matches?'dashboard':'active';view=phoneLayout.matches?'list':'kanban';month=new Date();mobileStatsOpen=false;mobileMonthGrid=false;$('mobileStatsToggle').setAttribute('aria-expanded','false');transfer.clear();$('transferCenter').hidden=true;for(const id of ['tagFilter','dueFilter','laneJump'])$(id).value='';$('sortFilter').value='due';
 }
 async function enter(which){
  clearSession();if(which==='cloud'&&!isOwner(api?.auth?.currentUser)){gate('本人認証を確認してください。');return;}const g=session;mode=which;store=new Store(which==='demo'?'demo-local':'owner:'+api.ownerUid);
@@ -46,6 +46,7 @@ async function enter(which){
  if(which==='demo')await currentStore.mutate(s=>{if(!Object.keys(s.records).length){for(const [title,status,priority,category] of [['週の計画を立てる','Backlog','P2','個人'],['授業資料を確認','To Do','P1','大学'],['試作の仕様を整理','Doing','P2','開発'],['確認結果を待つ','Waiting','P3','大学'],['サンプルタスク','Done','P3','個人']]){const id=uid();const op=stageV2(s,id,{title,status,priority,category},false,0);mergeRecord(s,compareAndSet(null,op,Date.now()));}}});
  if(g!==session)return;
  state=await currentStore.read();if(g!==session)return;
+ scope=phoneLayout.matches?'dashboard':'active';view=phoneLayout.matches?'list':'kanban';
  currentStore.subscribe(()=>{if(g===session){refresh();sync?.flush();}});
  $('workspace').hidden=false;$('gate').hidden=true;$('logout').hidden=false;$('mode').textContent=which==='demo'?'LOCAL DEMO · 端末内のみ':'PRIVATE WORKSPACE · 本人専用';
  notify(which==='demo'?'デモデータです。クラウドへの送信はありません。':'');
@@ -77,7 +78,7 @@ function mobileMeta(t,omitDate=false){return [ t.category&&t.category!=='その�
 function taskDate(t){return t.due?t.due+(t.dueTime?' '+t.dueTime:''):'期限なし';}
 function isOverdue(t){return overdue(t);}
 function closeMobileMenu(){ $('workspaceNav').classList.remove('mobile-open');$('mobileMore').setAttribute('aria-expanded','false'); }
-function setFilterDisclosure(open){$('taskFilters').classList.toggle('expanded',open);$('toggleFilters').setAttribute('aria-expanded',String(open));if(phoneLayout.matches){$('taskViews').classList.toggle('mobile-tools-open',open);$('mobileTools').setAttribute('aria-expanded',String(open));$('viewDetails').open=open;}}
+function setFilterDisclosure(open){$('taskFilters').classList.toggle('expanded',open);$('toggleFilters').setAttribute('aria-expanded',String(open));if(phoneLayout.matches){$('taskViews').classList.toggle('mobile-tools-open',open);$('mobileTools').setAttribute('aria-expanded',String(open));$('viewDetails').open=open;}requestAnimationFrame(fitKanbanBoard);}
 function selectMobileLane(which){if(!STATUSES.includes(which))return;mobileLane=which;for(const b of $('mobileLanes').querySelectorAll('[data-status]'))b.setAttribute('aria-pressed',String(b.dataset.status===which));for(const lane of $('board').querySelectorAll('.lane'))lane.classList.toggle('mobile-current',lane.dataset.status===which);}
 function nav(which){if(phoneLayout.matches)setFilterDisclosure(false);const changed=scope!==which,menuWasOpen=$('workspaceNav').classList.contains('mobile-open');scope=which;closeMobileMenu();render();if(which==='transfer')transfer.open();if(phoneLayout.matches&&(changed||menuWasOpen)){if(changed)window.scrollTo(0,0);$('mainHeading').focus({preventScroll:true});}}
 
@@ -109,7 +110,7 @@ for(const event of ['pointerup','pointercancel','dragend'])document.addEventList
 function render(timeOnly=false){
  if(!store)return;const focusedDash=document.activeElement?.dataset?.dashboardKey??null;const tasks=visibleTasks(),cats=categories(),sum=dashboardStats(tasks);scheduleDateRefresh(tasks);$('dateText').textContent=new Date().toLocaleDateString('ja-JP',{year:'numeric',month:'long',day:'numeric',weekday:'long'});
  if(timeOnly!==true){$('workspace').dataset.scope=scope;$('mobileMore').setAttribute('aria-current',['archive','trash','categories','transfer'].includes(scope)?'page':'false');$('mobileToday').setAttribute('aria-pressed',String(scope==='dashboard'));$('mobileTasks').setAttribute('aria-pressed',String(scope==='active'&&view!=='calendar'));$('mobileCalendar').setAttribute('aria-pressed',String(scope==='active'&&view==='calendar'));$('mobileMore').classList.toggle('selected',['archive','trash','categories','transfer'].includes(scope));
- $('mainHeading').textContent={dashboard:phoneLayout.matches?'今日':'ダッシュボード',active:phoneLayout.matches&&view==='calendar'?'予定':'すべてのタスク',archive:'アーカイブ',trash:'ゴミ箱',categories:'カテゴリ設定',transfer:'PASS・バックアップ'}[scope];
+ $('mainHeading').textContent={dashboard:phoneLayout.matches?'今日':'ダッシュボード',active:phoneLayout.matches&&view==='calendar'?'予定':!phoneLayout.matches&&view==='kanban'?'カンバン':'すべてのタスク',archive:'アーカイブ',trash:'ゴミ箱',categories:'カテゴリ設定',transfer:'PASS・バックアップ'}[scope];
  document.querySelectorAll('[data-scope]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.scope===scope)));
  document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===view)));
  $('dashboardContent').hidden=scope!=='dashboard';$('categorySettings').hidden=scope!=='categories';$('taskViews').hidden=scope==='categories'||scope==='transfer';$('transferCenter').hidden=scope!=='transfer';
@@ -181,11 +182,22 @@ function taskCard(t){
  if(!t.archived&&!t.trashed){const select=elt('select');options(select,STATUSES);select.value=t.status;select.dataset.action='status';select.setAttribute('aria-label',t.title+' の状態を移動');select.disabled=blocked;select.onchange=()=>updateTask(t,{status:select.value});actions.append(select);
  const done=elt('button','secondary',t.status==='Done'?'再開':'完了');done.type='button';done.dataset.completionState=t.status==='Done'?'done':'open';done.dataset.action='complete';done.setAttribute('aria-label',t.title+(t.status==='Done'?' を再開':' を完了'));done.disabled=blocked;done.onclick=()=>{if(!dashboardBusy.has(t.id))updateTask(t,{status:t.status==='Done'?'To Do':'Done'});};actions.append(done);
  if($('sortFilter').value==='manual'){for(const [label,delta] of [['↑',-1],['↓',1]]){const b=elt('button','ghost order-move',label);b.type='button';b.dataset.action=delta<0?'up':'down';b.disabled=blocked||t._pending;b.setAttribute('aria-label',t.title+' を'+(delta<0?'上':'下')+'へ');b.onclick=()=>moveOrder(t,delta);actions.append(b);}}
- if(!blocked&&!t._pending){const handle=elt('button','ghost drag-handle','↕ 移動');handle.type='button';handle.dataset.action='move';handle.setAttribute('aria-label',t.title+' を移動（タップで位置選択、押しながらドラッグも可能）');if(view==='kanban')touchDrag.bind(handle,t);else handle.onclick=()=>openMove(t);actions.append(handle);if(view==='kanban'){outer.draggable=true;outer.ondragstart=e=>{dragId={id:t.id,rev:t.rev};e.dataTransfer?.setData('text/plain',t.id);outer.classList.add('dragging');};outer.ondragend=()=>{dragId=null;outer.classList.remove('dragging');document.querySelectorAll('.drag-target').forEach(n=>n.classList.remove('drag-target'));};}}
+ if(!blocked&&!t._pending){if(view!=='kanban'||phoneLayout.matches||matchMedia('(pointer:coarse)').matches){const handle=elt('button','ghost drag-handle','↕ 移動');handle.type='button';handle.dataset.action='move';handle.setAttribute('aria-label',t.title+' を移動（タップで位置選択、押しながらドラッグも可能）');if(view==='kanban')touchDrag.bind(handle,t);else handle.onclick=()=>openMove(t);actions.append(handle);}if(view==='kanban'){outer.draggable=true;outer.ondragstart=e=>{dragId={id:t.id,rev:t.rev};e.dataTransfer?.setData('text/plain',t.id);outer.classList.add('dragging');};outer.ondragend=()=>{dragId=null;outer.classList.remove('dragging');document.querySelectorAll('.drag-target').forEach(n=>n.classList.remove('drag-target'));};}}
  }else{const b=elt('button','secondary','復元');b.type='button';b.dataset.action='restore';b.disabled=blocked;b.onclick=()=>updateTask(t,t.trashed?{trashed:false}:{archived:false});actions.append(b);}
  outer.append(actions);return outer;
 }
+// Kanban lanes are real drop targets, not a visual overlay. On desktop, keep
+// their minimum floor near the viewport bottom without depending on scroll
+// position, and let CSS stretch all lanes to match the tallest one.
+function fitKanbanBoard(){
+ const board=$('board');if(!board)return;
+ if(!store||phoneLayout.matches||scope!=='active'||view!=='kanban'||!board.getClientRects().length){board.style.removeProperty('--kanban-min-height');return;}
+ const top=board.getBoundingClientRect().top+window.scrollY;
+ board.style.setProperty('--kanban-min-height',Math.max(280,Math.floor(window.innerHeight-top-24))+'px');
+}
+window.addEventListener('resize',()=>requestAnimationFrame(fitKanbanBoard));
 function renderBoard(){
+ requestAnimationFrame(fitKanbanBoard);
  const board=$('board'),displayed=currentTasks(),saved=captureBoardFocus();touchDrag.cancel();dragId=null;
  $('calendarControls').hidden=view!=='calendar';$('laneJumpWrap').hidden=view!=='kanban';$('mobileLanes').hidden=view!=='kanban';
  for(const b of $('mobileLanes').querySelectorAll('[data-status]'))b.textContent=b.dataset.status+' '+displayed.filter(t=>t.status===b.dataset.status).length;
@@ -380,7 +392,7 @@ $('laneJump').onchange=()=>{const lane=[...$('board').querySelectorAll('.lane')]
 $('newTask').onclick=()=>openEditor();$('closeDialog').onclick=()=>{if(canCloseEditor())$('taskDialog').close();};$('taskForm').addEventListener('invalid',e=>{if($('editorDetails').contains(e.target))$('editorDetails').open=true;if($('mobileEssentials').contains(e.target))$('mobileEssentials').open=true;},true);$('taskForm').onsubmit=e=>{e.preventDefault();save('save',phoneLayout.matches&&$('continueAdd').checked&&!editing?.existing);};$('deleteTask').onclick=()=>{if(confirm('タスクをゴミ箱へ移動しますか？ 後から復元できます。'))save('trash');};$('duplicateTask').onclick=()=>save('duplicate');$('archiveTask').onclick=()=>save('archive');$('restoreTask').onclick=()=>save('restore');$('relatedURL').oninput=updateSafeLink;$('relatedURLs').oninput=updateSafeLink;
 $('addSubtask').onclick=()=>{if($('subtasks').children.length>=20){$('formError').textContent='PASS互換の新規サブタスクは最大20件です。';return;}$('subtasks').append(subtaskRow());};
 for(const id of ['categoryFilter','tagFilter','dueFilter','sortFilter'])$(id).onchange=render;$('search').oninput=render;
-document.querySelectorAll('[data-scope]').forEach(b=>b.onclick=()=>nav(b.dataset.scope));document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>displayMode(b.dataset.view));
+document.querySelectorAll('[data-scope]').forEach(b=>b.onclick=()=>{if(b.id==='tasksNav'&&!phoneLayout.matches)view='kanban';nav(b.dataset.scope);});document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>displayMode(b.dataset.view));
 $('calendarPrev').onclick=()=>{month=new Date(month.getFullYear(),month.getMonth()-1,1);render();};$('calendarNext').onclick=()=>{month=new Date(month.getFullYear(),month.getMonth()+1,1);render();};$('calendarToday').onclick=()=>{month=new Date();render();};
 $('quickForm').onsubmit=async e=>{e.preventDefault();const token=quickFlight.begin();if(!token)return;const g=session,title=$('quickTitle').value,selected=$('quickCategory').value,category=selected||'その他';$('quickSubmit').disabled=true;try{const ok=await mutateTasks((s,apply)=>apply(uid(),applyCategorySelection(s,{title,category,status:'Backlog'}),false,0));if(ok&&g===session&&quickFlight.current(token)&&$('quickTitle').value===title&&$('quickCategory').value===selected)$('quickTitle').value='';}finally{if(g===session&&quickFlight.finish(token))$('quickSubmit').disabled=false;}};
 $('categoryForm').onsubmit=async e=>{e.preventDefault();if(await addCategory($('newCategory').value))$('newCategory').value='';};

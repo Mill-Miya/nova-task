@@ -438,3 +438,12 @@ footer{font-size:10px;letter-spacing:.055em}
 
 /* Deletion conflicts: recovery alternatives are subordinate to the explicit trash choice. */
 .conflict-actions > details{flex:1 1 100%;min-width:0}
+
+/* Desktop Kanban drop targets occupy the actual full-height lanes, including empties. */
+@media(min-width:761px){
+ #workspace[data-scope=active] .board:not(.list-mode):not(.calendar-mode){align-items:stretch;grid-auto-rows:1fr}
+ #workspace[data-scope=active] .board:not(.list-mode):not(.calendar-mode){min-height:var(--kanban-min-height,280px)}
+ #workspace[data-scope=active] .board:not(.list-mode):not(.calendar-mode)>.lane{min-height:280px}
+ #workspace[data-scope=active] .board:not(.list-mode):not(.calendar-mode) .task-card[draggable=true]>.card{cursor:grab}
+ #workspace[data-scope=active] .board:not(.list-mode):not(.calendar-mode) .task-card[draggable=true].dragging>.card{cursor:grabbing}
+}
