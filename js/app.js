@@ -5,7 +5,7 @@ import {dueFilter,overdue,sanitizedDiagnostics,canReorderSnapshot,operationGate,
 import {setupKanbanDrag} from './kanban-drag.js';
 import {setupTransferUI} from './transfer-ui.js';
 import {prepareBatchRestore} from './backup.js';
-import {previewImport,queueImport,discardPassConflict,ledgerSnapshot} from './pass-ledger.js';
+import {previewImport,queueImport,discardPassConflict,ledgerSnapshot,conflictTrashPlan,resolveConflictTrash} from './pass-ledger.js';
 import * as categoryModel from './category.js';
 import {STATUSES,blankState,activeTasks,stage,compareAndSet,mergeRecord,discardConflict,retryConflict,stats,uid,stageV3,allTasks,filterTasks,dashboardStats,categoryList,stageV2,upgradeDraft,decodeSubtasks,encodeSubtasks,allowedURL,categoryEntries,resolvedTaskCategories,resolveCategorySelection} from './model.js';
 import {Store} from './storage.js';
@@ -142,6 +142,11 @@ function render(timeOnly=false){
   else for(const [label,action] of [['クラウドを維持（案を破棄）','discard'],['別コピーとして保存','duplicate'],['端末内の案を採用','retry']]){
    const b=elt('button','secondary',label);b.type='button';b.dataset.conflictOp=o.opId;b.dataset.conflictAction=action;if(action==='retry'&&(!remote||remote.deleted))b.disabled=true;b.onclick=()=>resolveConflict(o,action);a.append(b);
   }
+  try{
+   const plan=conflictTrashPlan(state,o.id,o.opId),b=elt('button','secondary',plan.clearOnly?'競合案だけを解除（移動済み・削除済み）':'競合案を破棄してゴミ箱へ');
+   b.type='button';b.dataset.conflictOp=o.opId;b.dataset.conflictAction='trash';b.onclick=()=>trashConflict(plan);a.append(b);
+   if(!plan.clearOnly)box.append(elt('p','','移動対象（現在の正本）: '+plan.title));
+  }catch(e){box.append(elt('p','',e.message));}
   box.append(a);
   const details=elt('details','conflict-details');details.dataset.op=o.opId;details.open=expandedConflicts.has(o.opId);
   const summary=elt('summary','','技術詳細（端末・クラウドの記録）');summary.dataset.conflictOp=o.opId;summary.dataset.conflictAction='details';
@@ -231,6 +236,14 @@ function updateSafeLink(){$('safeLink').replaceChildren();for(const value of rel
 function formatDate(n){return Number.isFinite(n)&&n>0?new Date(n).toLocaleString('ja-JP'):'不明';}
 function openEditor(id=null,continuous=false){
  if(!store||editorFlight.busy||$('taskDialog').open)return;const t=id?visibleTasks().find(t=>t.id===id&&!t.deleted):null;if(id&&!t)return;
+ if(id&&state.pending[id]?.state==='conflict'){
+  const opId=state.pending[id].opId,actions=[...$('conflictList').querySelectorAll('[data-conflict-action]')].filter(n=>n.dataset.conflictOp===opId);
+  const target=actions.find(n=>n.dataset.conflictAction==='trash')??actions.find(n=>n.dataset.conflictAction==='discard')??actions.find(n=>n.dataset.conflictAction==='pass');
+  notify('このタスクは競合中です。競合の解消操作を確認してください。');
+  if(target){target.scrollIntoView({block:'center'});target.focus({preventScroll:true});}
+  return;
+ }
+
  if(t&&t.subtasks!=null){try{JSON.parse(encodeSubtasks(t.subtasks));}catch{notify('サブタスク形式に問題があり、データ保護のため編集を停止しました。');return;}}
  if(t?.schemaVersion===3&&mode==='cloud'&&!passReady()){notify('PASS対応データ規則が確認できないため、このタスクの編集を停止しています。');return;}
  const pending=state.pending[id];if(pending&&(pending.state!=='pending'||pending.attempted!==false)){notify('送信済みの可能性があるタスクまたは競合中です。同期後に編集できます。');return;}
@@ -321,6 +334,14 @@ async function save(action='save',next=false){
  try{await currentStore.mutate(s=>{if(g!==session||!editorFlight.current(operation)||currentMode==='cloud'&&!isOwner(api?.auth?.currentUser))throw Error('セッションが変わりました。');if(currentMode==='cloud'&&(s.records[id]?.schemaVersion===3||s.pending[id]?.draft?.schemaVersion===3||data.schemaVersion===3||Object.hasOwn(data,'relatedUrls'))&&!passReady())throw Error('PASS対応データ規則を確認後、v3データを変更してください。');const op=stageV2(s,id,applyCategorySelection(s,data),false,rev,action==='duplicate'?null:item.pendingOpId);if(currentMode==='demo'&&op)mergeRecord(s,compareAndSet(s.records[id],op,Date.now()));});if(g!==session||!editorFlight.current(operation))return;await refresh();if(g!==session||!editorFlight.current(operation))return;editorFlight.finish(operation);editorBusy(false);$('taskDialog').close();editing=null;sync?.flush();if(next&&g===session&&!item.existing){requestAnimationFrame(()=>{if(g===session&&!$('taskDialog').open)openEditor(null,true);});}}
  catch(e){if(g===session&&editorFlight.current(operation)){$('editorDetails').open=true;$('formError').textContent=e.message;}}
  finally{if(editorFlight.finish(operation))editorBusy(false);}
+}
+async function trashConflict(plan){
+ const g=session,st=store,md=mode;
+ const owner=()=>g===session&&st===store&&md===mode&&(md==='demo'||md==='cloud'&&isOwner(api?.auth?.currentUser));
+ const ready=()=>owner()&&(md==='demo'||sync?.active===true&&sync?.ready===true&&sync?.connected===true&&navigator.onLine&&document.visibilityState==='visible');
+ if(!st||!ready()||plan.pass&&md!=='cloud'){notify('本人確認と初回同期・接続が必要です。再接続後に再確認してください。');return;}
+ if(!confirm(plan.clearOnly?'「'+plan.title+'」はゴミ箱移動済み、または削除済みです。未反映の競合案だけを破棄しますか？':'未反映の競合案を破棄し、現在の正本「'+plan.title+'」をゴミ箱へ移動しますか？ 正本は後から復元できます。破棄した競合案は復元できません。'))return;
+ try{await resolveConflictTrash({store:st,auth:{isAuthorized:owner,sessionKey:()=>session,canResolve:ready},canStageV3:passReady,demo:md==='demo'},plan,{confirmed:true});if(!owner())return;await refresh();if(!owner())return;sync?.flush();notify(plan.clearOnly?'競合案を解除しました。':'競合案を解除し、ゴミ箱への移動を保存しました。'+(md==='cloud'?' 同期状態を確認してください。':''));}catch(e){if(owner()){notify(e.message);await refresh();}}
 }
 async function resolveConflict(o,action){
  const g=session,st=store;if(!st||mode==='cloud'&&!isOwner(api?.auth?.currentUser))return;

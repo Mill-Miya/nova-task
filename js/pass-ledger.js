@@ -3,6 +3,7 @@
 // atomic read/write transaction. Existing ordinary Sync.flush MUST skip op.pass.
 import {PassError,planImport,prepareImportCommit} from './pass.js';
 import {toPortableSnapshot,toStagingCommand} from './adapter.js';
+import {discardConflict,stageV2,mergeRecord,compareAndSet} from './model.js';
 const clone=x=>structuredClone(x);
 const HEX=/^[0-9a-f]{64}$/, PASS=/^NOVA-PASS-[0-9A-F]{12}$/;
 const equal=(a,b)=>canonical(a)===canonical(b);
@@ -196,9 +197,50 @@ export async function discardPassConflict({store,auth},passId,itemIndex,{confirm
   if(!entry||entry.state!=='conflict'||entry.resolutionAllowed!==true)fail('RESULT_UNKNOWN','確定した未反映競合のみ解除できます。');
   const op=st.pending[entry.taskId];
   if(op&&op.opId!==entry.opId)fail('REVIEW_STALE','別の送信待ち変更があります。');
-  if(op)delete st.pending[entry.taskId];
-  l.history.push({...clone(entry),audit:'keep-current'});
-  l.items[k]={...entry,state:'skipped',resolutionAllowed:false,reason:'本人が現在の値を保持すると選択。'};
+  skipPassEntry(st,l,k,entry,'本人が現在の値を保持すると選択。');
   return {taskId:entry.taskId,passId,itemIndex,state:'skipped'};
+ });
+}
+
+// Only a proven conflict may release its pending slot. Trash is a separate
+// ordinary revision-checked edit, never a hard delete or a PASS replay.
+function skipPassEntry(st,l,k,entry,reason){
+ delete st.pending[entry.taskId];
+ l.history.push({...clone(entry),audit:'keep-current'});
+ l.items[k]={...entry,state:'skipped',resolutionAllowed:false,reason};
+}
+export function conflictTrashPlan(st,id,opId){
+ const op=st.pending[id];
+ if(!op||op.id!==id||op.opId!==opId||op.state!=='conflict')fail('REVIEW_STALE','確定した競合情報がありません。同期・再接続後に再確認してください。');
+ const l=readLedger(st),p=op.pass;let k=null,entry=null;
+ if(p){
+  k=key(p.passId,p.itemIndex);entry=l.items[k];
+  if(!entry||entry.state!=='conflict'||entry.resolutionAllowed!==true||entry.taskId!==id||entry.opId!==opId||entry.baseRev!==op.baseRev||entry.passId!==p.passId||entry.itemIndex!==p.itemIndex||!PASS.test(p.passId)||!Number.isInteger(p.itemIndex)||p.itemIndex<0||p.itemIndex>99||!HEX.test(p.envelopeFingerprint)||entry.envelopeFingerprint!==p.envelopeFingerprint||l.registry[p.passId]!==p.envelopeFingerprint||!HEX.test(p.sourceFingerprint)||entry.sourceFingerprint!==p.sourceFingerprint||!Number.isInteger(p.sourceVersion)||entry.sourceVersion!==p.sourceVersion)
+   fail('RESULT_UNKNOWN','PASSの未反映を確定できません。PASS履歴で確認し、再接続後に照合してください。');
+ }
+ if(Object.entries(l.items).some(([other,e])=>other!==k&&e.taskId===id&&(!['applied','skipped'].includes(e.state))))fail('RESULT_UNKNOWN','このタスクに別の未解決PASSがあります。PASS履歴で確認してください。');
+ const remote=st.records[id];
+ if(!remote||remote.id!==id||!Number.isSafeInteger(remote.rev)||remote.rev<1||typeof remote.lastOp!=='string'||!remote.lastOp||typeof remote.title!=='string')fail('REVIEW_STALE','現在の正本タスクを確認できません。同期後に再確認してください。');
+ return {id,opId,title:remote.title,clearOnly:remote.deleted===true||remote.trashed===true,needsPassSchema:remote.schemaVersion===3||op.draft?.schemaVersion===3,pass:!!p,proof:canonical({op,remote,entry})};
+}
+export async function resolveConflictTrash({store,auth,canStageV3,demo=false},plan,{confirmed=false}={}){
+ if(confirmed!==true)fail('APPROVAL_REQUIRED','競合案の破棄とゴミ箱移動を承認してください。');
+ const session=requireSession(auth);
+ return store.mutate(st=>{
+  requireSession(auth,session);
+  if(auth.canResolve?.()!==true)fail('OWNER_REQUIRED','本人確認と初回同期・接続が必要です。');
+  const fresh=conflictTrashPlan(st,plan.id,plan.opId);
+  if(!equal(fresh,plan))fail('REVIEW_STALE','競合または正本が変更されました。再確認してください。');
+  if(fresh.pass&&demo)fail('OWNER_REQUIRED','PASS競合の解除には本人認証が必要です。');
+  if(!fresh.clearOnly&&fresh.needsPassSchema&&!demo&&canStageV3?.()!==true)fail('PASS_SCHEMA_REQUIRED','PASS対応データ規則を確認してから再試行してください。');
+  const op=st.pending[fresh.id],remote=st.records[fresh.id];
+  if(op.pass){const l=writableLedger(st),k=key(op.pass.passId,op.pass.itemIndex);skipPassEntry(st,l,k,l.items[k],fresh.clearOnly?'本人が未反映案のみ解除（正本はゴミ箱移動済みまたは削除済み）。':'本人が未反映案を解除し、現在の正本をゴミ箱へ移動する更新を選択。');}
+  else discardConflict(st,fresh.id,fresh.opId);
+  if(!fresh.clearOnly){
+   const staged=stageV2(st,fresh.id,{trashed:true},false,remote.rev);
+   if(!staged||staged.pass||staged.deleted||staged.draft.trashed!==true)fail('REVIEW_STALE','ゴミ箱への移動を保存できませんでした。');
+   if(demo){const next=compareAndSet(remote,staged,Date.now());if(!next)fail('REVIEW_STALE','正本が変更されました。');mergeRecord(st,next);}
+  }
+  return {id:fresh.id,clearOnly:fresh.clearOnly};
  });
 }
