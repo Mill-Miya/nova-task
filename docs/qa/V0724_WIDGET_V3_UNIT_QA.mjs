@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {buildWidgetProjection,chooseWidgetProjection,makeAllocation,widgetKindSidecar} from '../../js/widget-projection.js';
+const id=i=>'00000000-0000-4000-8000-'+String(i).padStart(12,'0');
+const row=(i,v=2,extra={})=>({id:id(i),title:'SYNTHETIC',status:'To Do',rev:1,updatedAt:Date.now(),deleted:false,archived:false,trashed:false,priority:'P2',due:'',dueTime:'',schemaVersion:v,url:'',tags:'予定型',...extra});
+let data=[row(1,2),row(2,3,{relatedUrls:'[]'}),row(3,3,{url:'https://example.invalid/a',relatedUrls:'["https://example.invalid/a"]'}),row(4,3,{relatedUrls:'[]',passSource:{source:'test'}}),row(5,3,{relatedUrls:'oops'}),row(6,3,{relatedUrls:'[null]'}),row(7,3,{relatedUrls:'["https://example.invalid/no"]'}),row(8,3,{url:'https://example.invalid/a',relatedUrls:'["https://example.invalid/a","https://example.invalid/a"]'})];
+const state={records:Object.fromEntries(data.map(x=>[x.id,x])),pending:{},categoryPending:{}};
+const candidate=await buildWidgetProjection(state);assert.deepEqual(candidate.current.source.map(x=>x.id),data.slice(0,3).map(x=>x.id));console.log('PASS ordinary v3 only; malformed and PASS excluded');
+assert.equal(JSON.stringify(candidate.current.source).includes('https://'),false);assert.equal(JSON.stringify(candidate.current.source).includes('relatedUrls'),false);console.log('PASS no link content in projection');
+const old={...candidate,current:{...candidate.current,source:candidate.current.source.slice(0,1)}};
+let prior=chooseWidgetProjection(null,old,Date.now(),makeAllocation()).value;
+const result=chooseWidgetProjection(prior,candidate,Date.now(),makeAllocation());assert.equal(result.reason,'write');assert.deepEqual(result.value.grants.taskPermits[id(1)],prior.grants.taskPermits[id(1)]);assert.deepEqual(result.value.grants.addPermits,prior.grants.addPermits);console.log('PASS same-revision upgrade retains existing grants/slots and adds v3');
+assert.equal(chooseWidgetProjection(result.value,candidate,Date.now(),makeAllocation()).reason,'same');assert.deepEqual(Object.keys(widgetKindSidecar(result.value,candidate)).sort(),[id(1),id(2),id(3)]);console.log('PASS repeated current projection stable; kind marker for all');

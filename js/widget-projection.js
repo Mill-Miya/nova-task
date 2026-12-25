@@ -1,6 +1,6 @@
 // Derived, bounded direct-action grants. Only the owner can publish this branch.
 // No canonical task writes occur here. Rules must authorize each individual action.
-import {STATUSES} from './model.js';
+import {STATUSES,validSyncURL} from './model.js';
 import {taskKind} from './ui-helpers.js';
 import {cleanWidgetState,jstDay} from './widget-publisher.js';
 const MAX_TASKS=3,MAX_ADDS=16,UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -28,6 +28,14 @@ function validStored(x){
  if(!validMap(tasks,MAX_TASKS,p=>exact(p,['title','status',...permitKeys])&&validTitle(p.title)&&STATUSES.includes(p.status)&&p.status!=='Done'&&validPermit(Object.fromEntries(permitKeys.map(k=>[k,p[k]]))))||!validMap(perm,MAX_TASKS,validPermit)||!validMap(adds,MAX_ADDS,validAdd)||!validMap(addPerm,MAX_ADDS,validAdd)||!keysEqual(tasks,perm)||!keysEqual(adds,addPerm))return false;
  return Object.keys(tasks).every(k=>eq(tasks[k],perm[k],permitKeys))&&Object.keys(adds).every(k=>adds[k].opId===addPerm[k].opId&&!Object.hasOwn(tasks,k));
 }
+// Only ordinary v3 rows whose URL metadata passes the canonical client
+// constraints are eligible; never copy URL contents to the projection.
+function widgetSchemaEligible(t){
+ if(Object.hasOwn(t,'passSource'))return false;
+ if(t.schemaVersion===2)return !Object.hasOwn(t,'relatedUrls');
+ if(t.schemaVersion!==3||typeof t.relatedUrls!=='string'||t.relatedUrls.length>40960)return false;
+ try{const urls=JSON.parse(t.relatedUrls);return Array.isArray(urls)&&urls.length<=10&&new Set(urls).size===urls.length&&(urls[0]??'')===t.url&&urls.every(u=>typeof u==='string'&&u.length>0&&u.length<=2048&&validSyncURL(u));}catch{return false;}
+}
 export async function buildWidgetProjection(state,now=Date.now(),hash=sha){
  if(!cleanWidgetState(state))return null;
  const entries=Object.entries(state.records).sort(([a],[b])=>cmp(a,b)),vector=[],eligible=[];let revSum=0,sourceUpdatedAt=0;
@@ -35,7 +43,7 @@ export async function buildWidgetProjection(state,now=Date.now(),hash=sha){
   if(!t||t.id!==id||!int(t.rev,1)||!int(revSum+t.rev)||!int(t.updatedAt,1)||typeof t.deleted!=='boolean'||!STATUSES.includes(t.status)||!validTitle(t.title))throw Error('projection invalid source');
   revSum+=t.rev;sourceUpdatedAt=Math.max(sourceUpdatedAt,t.updatedAt);
   vector.push([id,t.rev,t.updatedAt,t.deleted,t.archived===true,t.trashed===true,t.status,t.title,t.priority,t.due,t.dueTime??'',t.schemaVersion??1,Object.hasOwn(t,'passSource'),Object.hasOwn(t,'relatedUrls')]);
-  if(UUID.test(id)&&!t.deleted&&!t.archived&&!t.trashed&&t.status!=='Done'&&t.schemaVersion===2&&!Object.hasOwn(t,'passSource')&&!Object.hasOwn(t,'relatedUrls')&&int(t.rev+4))eligible.push({id,title:t.title,status:t.status,baseRev:t.rev,binary:taskKind(t)==='event',due:t.due||'9999',dueTime:t.dueTime||'23:59'});
+  if(UUID.test(id)&&!t.deleted&&!t.archived&&!t.trashed&&t.status!=='Done'&&widgetSchemaEligible(t)&&int(t.rev+4))eligible.push({id,title:t.title,status:t.status,baseRev:t.rev,binary:taskKind(t)==='event',due:t.due||'9999',dueTime:t.dueTime||'23:59'});
  }
  eligible.sort((a,b)=>cmp(a.due,b.due)||cmp(a.dueTime,b.dueTime)||cmp(a.id,b.id));
  const source=eligible.slice(0,MAX_TASKS).map(({id,title,status,baseRev,binary})=>({id,title,status,baseRev,binary}));
@@ -54,7 +62,13 @@ export function chooseWidgetProjection(existing,candidate,stamp,allocation){
   if(!validStored(existing))return {reason:'invalid-existing'};
   const old=existing.control;
   if(control.revSum<old.revSum||control.recordCount<old.recordCount||control.sourceUpdatedAt<old.sourceUpdatedAt)return {reason:'older'};
-  if(control.revSum===old.revSum){if(!eq(control,old,CONTROL))return {reason:'incomparable'};return {reason:'same'};}
+  if(control.revSum===old.revSum){
+   if(!eq(control,old,CONTROL))return {reason:'incomparable'};
+   const oldRows=map(existing.current.tasks);
+   // Same canonical revision can gain eligible v3 rows when publisher upgrades.
+   // Reuse matching live permits and keep add slots, but rotate removed rows.
+   if(current.source.length===Object.keys(oldRows).length&&current.source.every(t=>oldRows[t.id]&&eq(oldRows[t.id],t,['title','status','baseRev'])))return {reason:'same'};
+  }
  }
  const priorTasks=map(existing?.grants.taskPermits),priorAdds=map(existing?.grants.addPermits),tasks={},taskPermits={},addSlots={},addPermits={};
  for(const [i,t] of current.source.entries()){
