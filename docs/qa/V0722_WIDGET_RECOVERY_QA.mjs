@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import {reconcileWidgetRecords,WidgetPublisher} from '../../js/widget-publisher.js';
+const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const record=(i,rev=1)=>({id:id(i),rev,lastOp:id(100+rev),updatedAt:1000*rev,deleted:false,status:'To Do',title:'Synthetic',due:''});
+const state=(...r)=>({records:Object.fromEntries(r.map(t=>[t.id,t])),pending:{},cursor:5000});
+const map=(...r)=>Object.fromEntries(r.map(t=>[t.id,t]));
+let n=0;
+function check(name,f){f();console.log('PASS',name);n++;}
+check('missed earlier record merged with cursor unchanged',()=>{let s=state(record(1));assert.equal(reconcileWidgetRecords(s,map(record(1),record(2))),'merged');assert.equal(s.records[id(2)].rev,1);assert.equal(s.cursor,5000);});
+check('newer revision merged',()=>{let s=state(record(1));assert.equal(reconcileWidgetRecords(s,map(record(1,2))),'merged');assert.equal(s.records[id(1)].rev,2);});
+check('match no mutation',()=>{let s=state(record(1));let old=JSON.stringify(s);assert.equal(reconcileWidgetRecords(s,map(record(1))),'matched');assert.equal(JSON.stringify(s),old);});
+for(const [name,remote] of [['missing remote record',{}],['lower remote rev',map(record(1))],['equal rev different content',map({...record(1,2),title:'Different'})]])check(name+' blocks',()=>{let s=state(record(1,2));let old=JSON.stringify(s);assert.equal(reconcileWidgetRecords(s,remote),'diverged');assert.equal(JSON.stringify(s),old);});
+check('pending draft preserved',()=>{let s=state(record(1));s.pending[id(1)]={draft:{title:'secret'}};let old=JSON.stringify(s);assert.equal(reconcileWidgetRecords(s,map(record(1,2))),'pending');assert.equal(JSON.stringify(s),old);});
+check('oversize collection blocks',()=>{let s=state(record(1));assert.equal(reconcileWidgetRecords(s,map(...Array.from({length:257},(_,i)=>record(i+1)))),'limit');});
+check('malformed remote blocks',()=>{let s=state(record(1));assert.equal(reconcileWidgetRecords(s,map({...record(1),status:'fake'})),'invalid');});
+check('all-or-nothing on mixed remote',()=>{let s=state(record(1,2),record(2));let old=JSON.stringify(s);assert.equal(reconcileWidgetRecords(s,map(record(1),record(2,2),record(3))),'diverged');assert.equal(JSON.stringify(s),old);});
+console.log(n+'/'+n,'PASS');
+let statuses=[],count=0,rec=0,ctx={session:1,key:'a'};
+const pub=new WidgetPublisher({context:()=>ctx,read:async()=>state(record(1)),clock:()=>Date.parse('2026-12-25T01:00:00Z'),timer:()=>1,cancel:()=>{},midnightGuard:0,hash:async()=> 'a'.repeat(64),publish:async()=>{count++;return 'older'},reconcile:async()=>{rec++;return 'matched'},status:x=>statuses.push(x)});
+pub.signal();await pub.run();await pub.run();
+assert.equal(count,1);assert.equal(rec,1);assert.match(statuses.at(-1),/正本と端末は一致/);console.log('PASS mismatch uses reconciliation once and reports matched historical mismatch');

@@ -1,6 +1,6 @@
 // Derived aggregate only. No task records, credentials or IDs leave this module.
 // A publication is a clean local sync snapshot, not an atomic snapshot of all clients.
-import {STATUSES} from './model.js';
+import {STATUSES,mergeRecord} from './model.js';
 import {readLedger,readPassQuarantine} from './pass-ledger.js';
 const COUNT_KEYS=['open','doing','today','overdue'];
 const CONTROL_KEYS=['revSum','sourceUpdatedAt','recordCount','fingerprint'];
@@ -15,6 +15,24 @@ const validStored=x=>exact(x,['current','control'])&&exact(x.current,['schemaVer
 export function cleanWidgetState(state){
  if(!state?.records||typeof state.records!=='object'||Array.isArray(state.records)||!state.pending||typeof state.pending!=='object'||Array.isArray(state.pending)||Object.keys(state.pending).length||Object.keys(state.categoryPending??{}).length)return false;
  try{const q=readPassQuarantine(state);return !Object.values(readLedger(state).items).some(x=>{if(!['queued','pending','unknown','conflict'].includes(x.state))return false;const isolated=q[x.passId+':'+x.itemIndex],r=state.records[x.taskId];return !(isolated&&x.state==='unknown'&&r?.id===x.taskId&&Number.isSafeInteger(r.rev)&&r.rev>=isolated.remote.rev);});}catch{return false;}
+}
+// Mismatch recovery is read-only at the server. Never discard a local record or
+// draft, lower a revision, accept differing same-revision data, or reset controls.
+const stable=x=>x!==null&&typeof x==='object'?(Array.isArray(x)?'['+x.map(stable).join(',')+']':'{'+Object.keys(x).sort().map(k=>JSON.stringify(k)+':'+stable(x[k])).join(',')+'}'):JSON.stringify(x);
+export const WIDGET_RECOVERY_LIMIT=256;
+export function reconcileWidgetRecords(state,remote){
+ if(!cleanWidgetState(state))return 'pending';
+ if(!remote||typeof remote!=='object'||Array.isArray(remote)||Object.keys(remote).length>WIDGET_RECOVERY_LIMIT)return 'limit';
+ const entries=Object.entries(remote);
+ if(entries.some(([id,t])=>!t||t.id!==id||!/^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.test(id)||!int(t.rev,1)||!int(t.updatedAt,1)||typeof t.lastOp!=='string'||typeof t.deleted!=='boolean'||!STATUSES.includes(t.status)||typeof t.title!=='string'||typeof t.due!=='string'))return 'invalid';
+ for(const [id,local] of Object.entries(state.records)){
+  const r=Object.hasOwn(remote,id)?remote[id]:null;
+  if(!r||r.rev<local.rev||r.rev===local.rev&&stable(r)!==stable(local))return 'diverged';
+ }
+ const changed=entries.filter(([id,t])=>!Object.hasOwn(state.records,id)||t.rev>state.records[id].rev);
+ if(!changed.length)return 'matched';
+ for(const [,t] of changed)mergeRecord(state,t,false); // keep delta cursor; no missed older records
+ return 'merged';
 }
 const digest=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value)))),b=>b.toString(16).padStart(2,'0')).join('');
 export async function buildWidgetPublication(state,now=Date.now(),hash=digest){
@@ -64,8 +82,8 @@ const signature=x=>JSON.stringify([x.current,x.control]);
  * A sent transaction cannot be recalled, but stale callbacks/retries abort.
  */
 export class WidgetPublisher {
- constructor({context,read,publish,status=()=>{},clock=()=>Date.now(),monotonic=null,prepareClock=async()=>0,checkAccess=async()=>'allowed',build=buildWidgetPublication,midnightGuard=10000,delay=450,timer=(fn,ms)=>setTimeout(fn,ms),cancel=id=>clearTimeout(id),hash=digest}){
-  Object.assign(this,{context,read,publish,status,clock,monotonic,prepareClock,checkAccess,build,midnightGuard,delay,timer,cancel,hash});this.clockAnchor=null;this.accessDecision=null;this.session=null;this.key=null;this.epoch=0;this.debounce=null;this.boundary=null;this.flight=null;this.requested=false;this.blocked=false;this.last=null;
+ constructor({context,read,publish,status=()=>{},clock=()=>Date.now(),monotonic=null,prepareClock=async()=>0,checkAccess=async()=>'allowed',reconcile=async()=>'unavailable',build=buildWidgetPublication,midnightGuard=10000,delay=450,timer=(fn,ms)=>setTimeout(fn,ms),cancel=id=>clearTimeout(id),hash=digest}){
+  Object.assign(this,{context,read,publish,status,clock,monotonic,prepareClock,checkAccess,reconcile,build,midnightGuard,delay,timer,cancel,hash});this.clockAnchor=null;this.accessDecision=null;this.session=null;this.key=null;this.epoch=0;this.debounce=null;this.boundary=null;this.flight=null;this.requested=false;this.blocked=false;this.last=null;
  }
  clearTimers(){if(this.debounce!==null)this.cancel(this.debounce);if(this.boundary!==null)this.cancel(this.boundary);this.debounce=this.boundary=null;}
  reset(){this.clearTimers();this.clockAnchor=null;this.accessDecision=null;++this.epoch;this.session=null;this.key=null;this.flight=null;this.requested=false;this.blocked=false;this.last=null;this.status('未接続');}
@@ -106,7 +124,15 @@ export class WidgetPublisher {
    this.last=sig; // Even transient failure won't re-send identical data endlessly.
    if(result==='denied'){this.blocked=true;this.clearTimers();this.status('自動更新未許可または権限停止。手動更新は利用できます。');return;}
    if(result==='write'||result==='same'){this.status('同期済み集計を確認しました。ウィジェット表示の更新時刻はiOSに依存します。');}
-   else if(result==='older'||result==='incomparable'){this.status('別の端末の集計を保持しました。次の同期を待っています。');}
+   else if(result==='older'||result==='incomparable'){
+    this.status('集計の版が不一致です。同期データを照合しています。');
+    const repair=await this.reconcile(c,alive);if(!alive())return;
+    if(repair==='merged'){this.last=null;this.requested=true;this.status('不足分を同期しました。集計を再確認します。');}
+    else if(repair==='matched')this.status('取得した正本と端末は一致しましたが、過去の集計版と不一致です。自動上書きせず前回値を保持します。');
+    else if(repair==='diverged')this.status('取得した正本と端末に不整合があります。データを削除せず前回値を保持します。');
+    else if(repair==='pending')this.status('未送信・競合の解消を待っています。');
+    else this.status('集計の版が不一致です。照合を完了できないため前回値を保持します。');
+   }
    else this.status('自動集計を更新できません。次の変更・再接続まで前回値を保持します。');
    boundary(candidate);
   }catch{/* Publisher errors never stop task sync or expose network errors/token strings. */if(alive()){if(attempted!==null)this.last=attempted;this.status('自動集計を更新できません。次の変更・再接続まで前回値を保持します。');}}

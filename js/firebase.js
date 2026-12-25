@@ -1,11 +1,11 @@
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js';
 import {getAuth,GoogleAuthProvider,signInWithPopup,onAuthStateChanged,signOut,setPersistence,browserLocalPersistence,inMemoryPersistence} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
-import {getDatabase,goOffline,goOnline,ref,query,orderByChild,startAt,onChildAdded,onChildChanged,onValue,get,runTransaction,serverTimestamp} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-database.js';
+import {getDatabase,goOffline,goOnline,ref,query,orderByChild,startAt,limitToFirst,onChildAdded,onChildChanged,onValue,get,runTransaction,serverTimestamp} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-database.js';
 import {compareAndSet,mergeRecord,markConflict,claimPending} from './model.js';
 import {categoryState,compareAndSetCategory,mergeCategoryRecord,markCategoryConflict,claimCategoryPending} from './category.js';
 import {PassWorker,readLedger,isPassQuarantined,readPassQuarantine} from './pass-ledger.js';
 import {createPassTransport} from './pass-transport.js';
-import {chooseWidgetPublication} from './widget-publisher.js';
+import {chooseWidgetPublication,reconcileWidgetRecords,WIDGET_RECOVERY_LIMIT} from './widget-publisher.js';
 import {chooseWidgetProjection,makeAllocation,widgetKindSidecar} from './widget-projection.js';
 export function isGoogleUser(user){return !!user&&typeof user.uid==='string'&&!!user.uid&&user.emailVerified===true&&Array.isArray(user.providerData)&&user.providerData.some(p=>p.providerId==='google.com');}
 export function isAllowedOwner(user,ownerUid){return !!ownerUid&&isGoogleUser(user)&&user.uid===ownerUid;}
@@ -145,6 +145,30 @@ export class Sync {
  queueStats(s){const ordinary=Object.values(s.pending??{}),categories=Object.values(s.categoryPending??{}),isolated=readPassQuarantine(s),pass=Object.values(readLedger(s).items).filter(e=>!Object.hasOwn(isolated,e.passId+':'+e.itemIndex));this.metrics.pendingTasks=ordinary.filter(x=>!x.pass).length;this.metrics.pendingCategories=categories.length;this.metrics.pendingPass=pass.filter(x=>['queued','pending','unknown','conflict'].includes(x.state)).length;this.queueState={conflict:[...ordinary,...categories,...pass].some(x=>x.state==='conflict'),unknown:[...ordinary,...categories,...pass].some(x=>x.state==='unknown'),pending:ordinary.length+categories.length+this.metrics.pendingPass>0,quarantined:Object.keys(isolated).length};}
  reportQueue(){if(!this.active||!this.connected||!this.ready||!this.allowed()||this.flushError||!this.queueState)return;const q=this.queueState;this.status(q.conflict?'競合あり / 要確認':q.unknown?'結果未確定 / 要確認':q.pending?'送信待ち':this.busy?'同期中':q.quarantined?'同期済み / PASS隔離 '+q.quarantined+'件（元結果未確定）':'同期済み',true);}
  observeRecord(record){this.metrics.estimatedReceivedBytes+=byteEstimate(record);}
+ // Both derived publishers share one bounded recovery read per foreground link.
+ async reconcileWidgetSource(){
+  const g=this.gen,epoch=this.connectionEpoch,current=()=>this.alive(g)&&this.ready&&this.connected&&this.connectionEpoch===epoch;
+  if(!current())return 'unavailable';
+  const key=g+':'+epoch;
+  if(this.widgetRecovery?.key===key)return this.widgetRecovery.done?(this.widgetRecovery.result==='merged'?'unavailable':this.widgetRecovery.result):this.widgetRecovery.promise;
+  const promise=(async()=>{
+   let timer;
+   try{
+    const {db,ownerUid}=this.api;
+    const snap=await Promise.race([this.countedGet(query(ref(db,'users/'+ownerUid+'/tasks'),limitToFirst(WIDGET_RECOVERY_LIMIT+1))),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('照合タイムアウト')),10000);})]);
+    if(!current())return 'unavailable';
+    const val=snap.val()??{};
+    if(byteEstimate(val)>8*1024*1024)return 'limit';
+    const before=await this.store.read();if(!current())return 'unavailable';
+    const preview=reconcileWidgetRecords(structuredClone(before),val);if(preview!=='merged')return preview;
+    const {result}=await this.store.mutate(s=>current()?reconcileWidgetRecords(s,val):'unavailable');
+    if(current()&&result==='merged'){this.changed();}
+    return current()?result:'unavailable';
+   }catch{return 'unavailable';}finally{clearTimeout(timer);}
+  })();
+  const attempt={key,promise,done:false};this.widgetRecovery=attempt;
+  try{attempt.result=await promise;return attempt.result;}finally{attempt.done=true;}
+ }
  async countedTransaction(...args){const start=nowMs();this.metrics.transactions++;try{return await runTransaction(...args);}finally{const ms=Math.max(0,Math.round(nowMs()-start));this.metrics.transactionMs+=ms;this.metrics.transactionMaxMs=Math.max(this.metrics.transactionMaxMs,ms);}}
  async countedGet(...args){const snap=await get(...args);this.observeRecord(snap.val());return snap;}
  // A one-shot get does not keep an SDK sync view alive. For a target outside the
