@@ -1,6 +1,7 @@
 // Derived, bounded direct-action grants. Only the owner can publish this branch.
 // No canonical task writes occur here. Rules must authorize each individual action.
 import {STATUSES} from './model.js';
+import {taskKind} from './ui-helpers.js';
 import {cleanWidgetState,jstDay} from './widget-publisher.js';
 const MAX_TASKS=3,MAX_ADDS=16,UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const int=(x,min=0,max=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(x)&&x>=min&&x<=max;
@@ -34,10 +35,10 @@ export async function buildWidgetProjection(state,now=Date.now(),hash=sha){
   if(!t||t.id!==id||!int(t.rev,1)||!int(revSum+t.rev)||!int(t.updatedAt,1)||typeof t.deleted!=='boolean'||!STATUSES.includes(t.status)||!validTitle(t.title))throw Error('projection invalid source');
   revSum+=t.rev;sourceUpdatedAt=Math.max(sourceUpdatedAt,t.updatedAt);
   vector.push([id,t.rev,t.updatedAt,t.deleted,t.archived===true,t.trashed===true,t.status,t.title,t.priority,t.due,t.dueTime??'',t.schemaVersion??1,Object.hasOwn(t,'passSource'),Object.hasOwn(t,'relatedUrls')]);
-  if(UUID.test(id)&&!t.deleted&&!t.archived&&!t.trashed&&t.status!=='Done'&&t.schemaVersion===2&&!Object.hasOwn(t,'passSource')&&!Object.hasOwn(t,'relatedUrls')&&int(t.rev+4))eligible.push({id,title:t.title,status:t.status,baseRev:t.rev,due:t.due||'9999',dueTime:t.dueTime||'23:59'});
+  if(UUID.test(id)&&!t.deleted&&!t.archived&&!t.trashed&&t.status!=='Done'&&t.schemaVersion===2&&!Object.hasOwn(t,'passSource')&&!Object.hasOwn(t,'relatedUrls')&&int(t.rev+4))eligible.push({id,title:t.title,status:t.status,baseRev:t.rev,binary:taskKind(t)==='event',due:t.due||'9999',dueTime:t.dueTime||'23:59'});
  }
  eligible.sort((a,b)=>cmp(a.due,b.due)||cmp(a.dueTime,b.dueTime)||cmp(a.id,b.id));
- const source=eligible.slice(0,MAX_TASKS).map(({id,title,status,baseRev})=>({id,title,status,baseRev}));
+ const source=eligible.slice(0,MAX_TASKS).map(({id,title,status,baseRev,binary})=>({id,title,status,baseRev,binary}));
  const control={revSum,sourceUpdatedAt,recordCount:entries.length,fingerprint:await hash(vector)};
  if(!validControl(control)||sourceUpdatedAt>now+300000)throw Error('projection source invalid');
  const day=jstDay(now);
@@ -74,4 +75,21 @@ export function chooseWidgetProjection(existing,candidate,stamp,allocation){
  // RTDB drops empty maps. Omit them deliberately for zero open tasks.
  const value={current:{schemaVersion:1,generatedAt:stamp,...(Object.keys(tasks).length?{tasks}:{}),addSlots},grants:{...(Object.keys(taskPermits).length?{taskPermits}:{}),addPermits},control};
  return {reason:'write',value};
+}
+
+// The v1 projection and fingerprint are intentionally byte-compatible with
+// legacy clients. One derived Boolean is separately bound to its exact grant
+// op1; it is not a canonical setting nor an authorization for a task write.
+export function widgetKindSidecar(existing,candidate){
+ if(!validStored(existing)||!validControl(candidate?.control)||!eq(existing.control,candidate.control,CONTROL)||!Array.isArray(candidate.current?.source))return undefined;
+ const tasks=map(existing.current.tasks);
+ const src=candidate.current.source;
+ if(src.length!==Object.keys(tasks).length||src.length>MAX_TASKS)return undefined;
+ const value={};
+ for(const t of src){
+  const row=tasks[t.id];
+  if(!row||row.baseRev!==t.baseRev||row.title!==t.title||row.status!==t.status||typeof t.binary!=='boolean'||!UUID.test(row.op1)||Object.hasOwn(value,t.id))return undefined;
+  value[t.id]={[row.op1]:t.binary};
+ }
+ return Object.keys(value).length?value:null;
 }

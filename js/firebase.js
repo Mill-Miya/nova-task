@@ -6,7 +6,7 @@ import {categoryState,compareAndSetCategory,mergeCategoryRecord,markCategoryConf
 import {PassWorker,readLedger,isPassQuarantined,readPassQuarantine} from './pass-ledger.js';
 import {createPassTransport} from './pass-transport.js';
 import {chooseWidgetPublication} from './widget-publisher.js';
-import {chooseWidgetProjection,makeAllocation} from './widget-projection.js';
+import {chooseWidgetProjection,makeAllocation,widgetKindSidecar} from './widget-projection.js';
 export function isGoogleUser(user){return !!user&&typeof user.uid==='string'&&!!user.uid&&user.emailVerified===true&&Array.isArray(user.providerData)&&user.providerData.some(p=>p.providerId==='google.com');}
 export function isAllowedOwner(user,ownerUid){return !!ownerUid&&isGoogleUser(user)&&user.uid===ownerUid;}
 // Read only the protected aggregate branch to confirm optional feature access.
@@ -49,7 +49,21 @@ export async function publishWidgetProjection(api,candidate,stillCurrent){
    if(!allowed()){reason='cancelled';return undefined;}
    const choice=chooseWidgetProjection(existing,candidate,serverTimestamp(),allocation);reason=choice.reason;return choice.value;
   },{applyLocally:false});
-  return result.committed?'write':reason==='write'?'cancelled':reason;
+  const outcome=result.committed?'write':reason==='write'?'cancelled':reason;
+  // Optional kind sidecar. The legacy v1 projection succeeds independently
+  // even when the sidecar Rules are not installed. No polling, canonical
+  // writes, extra fields in v1, or granting additional task access.
+  if((outcome==='write'||outcome==='same')&&allowed()){
+   const kinds=widgetKindSidecar(result.snapshot.val(),candidate);
+   if(kinds!==undefined){
+    try{await runTransaction(ref(db,'widgetProjectionKinds'),prior=>{
+     if(!allowed())return undefined;
+     if(JSON.stringify(prior)===JSON.stringify(kinds))return undefined;
+     return kinds;
+    },{applyLocally:false});}catch{/* capability optional; preserve v1 result */}
+   }
+  }
+  return outcome;
  }catch(e){return /permission.denied|permission_denied|permission-denied/i.test(String(e?.code??e?.message??e))?'denied':'unavailable';}
 }
 // /.info/serverTimeOffset is Firebase client metadata. Only read it once per
