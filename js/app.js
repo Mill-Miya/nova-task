@@ -29,7 +29,7 @@ const widgetPublisher=new WidgetPublisher({context:widgetAutoContext,read:c=>c.s
 const projectionPublisher=new WidgetPublisher({context:widgetAutoContext,read:c=>c.store.read(),build:buildWidgetProjection,midnightGuard:0,checkAccess:(c,current)=>cloudModule.checkWidgetProjectionAccess(c.api,current),prepareClock:(c,current)=>cloudModule.widgetServerOffset(c.api,current),monotonic:()=>performance.now(),publish:(candidate,current)=>cloudModule.publishWidgetProjection(api,candidate,current),status:text=>{$('widgetActionStatus').textContent=text.replaceAll('自動集計','操作枠').replaceAll('集計','操作枠');}});
 const status=(text,displayOnly=false)=>{$('syncStatus').textContent=text;if(displayOnly)return;updateWidgetAvailability();widgetPublisher.signal();projectionPublisher.signal();};
 const notify=text=>{const demo=text==='デモデータです。クラウドへの送信はありません。';$('notice').dataset.kind=demo?'demo':'notice';$('notice').textContent=text;$('notice').hidden=!text;};
-const gate=text=>$('gateMessage').textContent=text;
+const gate=text=>{const n=$('gateMessage');n.textContent=text;n.hidden=!text;};
 function options(select,values){select.replaceChildren(...values.map(v=>{const n=elt('option','',v);n.value=v;return n;}));}
 options($('taskStatus'),STATUSES);options($('moveStatus'),STATUSES);options($('laneJump'),['',...STATUSES]);$('laneJump').firstChild.textContent='選択してください';for(const v of STATUSES){const b=elt('div','',v);b.dataset.dropStatus=v;$('touchDropBar').append(b);}
 function clearSession(){
@@ -37,7 +37,7 @@ function clearSession(){
  editorFlight.reset();moveFlight.reset();quickFlight.reset();$('quickSubmit').disabled=false;dashboardBusy.clear();editorBusy(false);moveBusy(false);selectMobileLane('To Do');closeMobileMenu();setFilterDisclosure(false);clearWidgetExport();
  widgetPublisher.reset();projectionPublisher.reset();++session;touchDrag.cancel();dragId=null;moveSnapshot=null;editorOrigin=null;moveOrigin=null;diagnosticText='';$('diagnosticsOutput').textContent='';$('diagnosticsCopy').disabled=true;$('diagnosticsStatus').textContent='';if($('moveDialog').open)$('moveDialog').close();sync?.stop();sync=null;store?.close();store=null;mode=null;state=blankState();editing=null;
  if($('taskDialog').open)$('taskDialog').close();
- $('workspace').hidden=true;$('gate').hidden=false;$('logout').hidden=true;$('board').replaceChildren();$('conflictList').replaceChildren();$('metrics').replaceChildren();$('categoryFilter').replaceChildren();$('categories').replaceChildren();
+ $('workspace').hidden=true;$('gate').hidden=false;$('logout').hidden=true;$('mobileMore').hidden=true;$('board').replaceChildren();$('conflictList').replaceChildren();$('metrics').replaceChildren();$('categoryFilter').replaceChildren();$('categories').replaceChildren();
  for(const id of ['title','notes','category','tags','due','dueMMDD','dueTime','relatedURL','relatedURLs','search','quickTitle','newCategory'])$(id).value='';initDueEditor('');notify('');$('formError').textContent='';$('quickCategory').replaceChildren();$('tagFilter').replaceChildren();for(const id of ['dashboardLists','categoryProgress','categoryItems','subtasks','safeLink','taskTimestamps'])$(id).replaceChildren();scope=phoneLayout.matches?'dashboard':'active';view=phoneLayout.matches?'list':'kanban';month=new Date();mobileStatsOpen=false;mobileMonthGrid=false;$('mobileStatsToggle').setAttribute('aria-expanded','false');transfer.clear();$('transferCenter').hidden=true;for(const id of ['tagFilter','dueFilter','laneJump'])$(id).value='';$('sortFilter').value='due';
 }
 async function enter(which){
@@ -49,7 +49,7 @@ async function enter(which){
  state=await currentStore.read();if(g!==session)return;
  scope=phoneLayout.matches?'dashboard':'active';view=phoneLayout.matches?'list':'kanban';
  currentStore.subscribe(()=>{if(g===session){refresh();sync?.flush();}});
- $('workspace').hidden=false;$('gate').hidden=true;$('logout').hidden=false;$('mode').textContent=which==='demo'?'LOCAL DEMO · 端末内のみ':'PRIVATE WORKSPACE · 本人専用';
+ $('workspace').hidden=false;$('gate').hidden=true;$('logout').hidden=false;$('mobileMore').hidden=false;$('mode').textContent=which==='demo'?'LOCAL DEMO · 端末内のみ':'PRIVATE WORKSPACE · 本人専用';
  notify(which==='demo'?'デモデータです。クラウドへの送信はありません。':'');
  if(which==='cloud'){sync=new cloudModule.Sync(api,currentStore,refresh,status);sync.refresh();}else status('端末内デモ / 同期なし');
  render();
@@ -81,6 +81,7 @@ async function completeDashboard(t){
 function mobileMeta(t,omitDate=false){return [ t.category&&t.category!=='その他'?t.category:'',t.due?(omitDate?t.dueTime:taskDate(t)):'',t._pending?'送信待ち':'' ].filter(Boolean).join(' · ');}
 function taskDate(t){return t.due?t.due+(t.dueTime?' '+t.dueTime:''):'期限なし';}
 function isOverdue(t){return overdue(t);}
+function positionMobileMenu(){if(phoneLayout.matches&&$('workspaceNav').classList.contains('mobile-open'))$('workspaceNav').style.setProperty('--mobile-menu-top',Math.ceil(document.querySelector('.top').getBoundingClientRect().bottom+4)+'px');}
 function closeMobileMenu(){ $('workspaceNav').classList.remove('mobile-open');$('mobileMore').setAttribute('aria-expanded','false'); }
 function setFilterDisclosure(open){$('taskFilters').classList.toggle('expanded',open);$('toggleFilters').setAttribute('aria-expanded',String(open));if(phoneLayout.matches){$('taskViews').classList.toggle('mobile-tools-open',open);$('mobileTools').setAttribute('aria-expanded',String(open));$('viewDetails').open=open;}requestAnimationFrame(fitKanbanBoard);}
 function selectMobileLane(which){if(!STATUSES.includes(which))return;mobileLane=which;for(const b of $('mobileLanes').querySelectorAll('[data-status]'))b.setAttribute('aria-pressed',String(b.dataset.status===which));for(const lane of $('board').querySelectorAll('.lane'))lane.classList.toggle('mobile-current',lane.dataset.status===which);}
@@ -117,7 +118,7 @@ function finishDeferredDateRefresh(){if(dateRefreshPending&&store&&!document.hid
 for(const event of ['pointerup','pointercancel','dragend'])document.addEventListener(event,()=>requestAnimationFrame(finishDeferredDateRefresh));
 function render(timeOnly=false){
  if(!store)return;const focusedDash=document.activeElement?.dataset?.dashboardKey??null;const tasks=visibleTasks(),cats=categories(),now=Date.now(),protectedIds=doneHistoryProtection(state),sum=dashboardStats(tasks,new Date(now));scheduleDateRefresh(tasks,now,protectedIds);$('dateText').textContent=new Date().toLocaleDateString('ja-JP',{year:'numeric',month:'long',day:'numeric',weekday:'long'});
- if(timeOnly!==true){$('workspace').dataset.scope=scope;$('mobileMore').setAttribute('aria-current',['archive','trash','history','categories','transfer'].includes(scope)?'page':'false');$('mobileToday').setAttribute('aria-pressed',String(scope==='dashboard'));$('mobileTasks').setAttribute('aria-pressed',String(scope==='active'&&view!=='calendar'));$('mobileCalendar').setAttribute('aria-pressed',String(scope==='active'&&view==='calendar'));$('mobileMore').classList.toggle('selected',['archive','trash','history','categories','transfer'].includes(scope));
+ if(timeOnly!==true){$('workspace').dataset.scope=scope;$('mobileMore').setAttribute('aria-current',['archive','trash','history','categories','transfer'].includes(scope)?'page':'false');$('mobileToday').setAttribute('aria-pressed',String(scope==='dashboard'));$('mobileTasks').setAttribute('aria-pressed',String(scope==='active'&&view==='list'));$('mobileKanbanNav').setAttribute('aria-pressed',String(scope==='active'&&view==='kanban'));$('mobileCalendar').setAttribute('aria-pressed',String(scope==='active'&&view==='calendar'));$('mobileMore').classList.toggle('selected',['archive','trash','history','categories','transfer'].includes(scope));
  $('mainHeading').textContent={dashboard:phoneLayout.matches?'今日':'ダッシュボード',active:phoneLayout.matches&&view==='calendar'?'予定':!phoneLayout.matches&&view==='kanban'?'カンバン':'すべてのタスク',archive:'アーカイブ',trash:'ゴミ箱',history:'完了履歴',categories:'カテゴリ設定',transfer:'PASS・バックアップ'}[scope];
  document.querySelectorAll('[data-scope]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.scope===scope)));
  document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===view)));
@@ -203,7 +204,7 @@ function fitKanbanBoard(){
  const top=board.getBoundingClientRect().top+window.scrollY;
  board.style.setProperty('--kanban-min-height',Math.max(280,Math.floor(window.innerHeight-top-24))+'px');
 }
-window.addEventListener('resize',()=>requestAnimationFrame(fitKanbanBoard));
+window.addEventListener('resize',()=>{requestAnimationFrame(fitKanbanBoard);positionMobileMenu();});
 function renderBoard(){
  requestAnimationFrame(fitKanbanBoard);
  const board=$('board'),now=Date.now(),protectedIds=doneHistoryProtection(state),displayed=currentTasks(now,protectedIds),saved=captureBoardFocus();touchDrag.cancel();dragId=null;
@@ -392,7 +393,7 @@ $('taskDialog').addEventListener('cancel',e=>{if(!canCloseEditor())e.preventDefa
 $('taskDialog').addEventListener('close',()=>{if($('taskDialog').open)return;closeDueCalendar(false);const f=editorOrigin;editorOrigin=null;editing=null;if(f&&!focusTask(f)&&!$('workspace').hidden)(phoneLayout.matches?$('mobileAdd'):$('newTask')).focus({preventScroll:true});});
 $('resetFilters').onclick=()=>{for(const id of ['search','categoryFilter','tagFilter','dueFilter'])$(id).value='';render();$('search').focus({preventScroll:true});};
 for(const label of STATUSES){const b=elt('button','',label);b.type='button';b.dataset.status=label;b.setAttribute('aria-pressed',String(label===mobileLane));b.onclick=()=>selectMobileLane(label);$('mobileLanes').append(b);}
-$('mobileToday').onclick=()=>nav('dashboard');$('mobileTasks').onclick=()=>mobileScope('list');$('mobileCalendar').onclick=()=>mobileScope('calendar');$('mobileCalendarMode').onclick=()=>{mobileMonthGrid=!mobileMonthGrid;render();};$('mobileStatsToggle').onclick=()=>showMobileStats(!mobileStatsOpen);$('mobileStatsNav').onclick=()=>{nav('dashboard');showMobileStats(true);$('metrics').scrollIntoView({block:'start'});};$('mobileKanbanNav').onclick=()=>mobileScope('kanban');$('mobileThemeNav').onclick=()=>{$('theme').click();closeMobileMenu();$('mobileMore').focus();};$('mobileInfoNav').onclick=()=>{closeMobileMenu();$('appInfo').click();};$('mobileLogoutNav').onclick=()=>{$('logout').click();closeMobileMenu();};$('mobileCategoryConflict').onclick=()=>nav('categories');$('mobileTools').onclick=()=>setFilterDisclosure($('mobileTools').getAttribute('aria-expanded')!=='true');$('mobileAdd').onclick=()=>{closeMobileMenu();openEditor();};$('mobileMore').onclick=()=>{const open=$('workspaceNav').classList.toggle('mobile-open');$('mobileMore').setAttribute('aria-expanded',String(open));if(open)$('transferNav').focus({preventScroll:true});};
+$('mobileToday').onclick=()=>nav('dashboard');$('mobileTasks').onclick=()=>mobileScope('list');$('mobileCalendar').onclick=()=>mobileScope('calendar');$('mobileCalendarMode').onclick=()=>{mobileMonthGrid=!mobileMonthGrid;render();};$('mobileStatsToggle').onclick=()=>showMobileStats(!mobileStatsOpen);$('mobileStatsNav').onclick=()=>{nav('dashboard');showMobileStats(true);$('metrics').scrollIntoView({block:'start'});};$('mobileKanbanNav').onclick=()=>mobileScope('kanban');$('mobileThemeNav').onclick=()=>{$('theme').click();closeMobileMenu();$('mobileMore').focus();};$('mobileInfoNav').onclick=()=>{closeMobileMenu();$('appInfo').click();};$('mobileLogoutNav').onclick=()=>{$('logout').click();closeMobileMenu();};$('mobileCategoryConflict').onclick=()=>nav('categories');$('mobileTools').onclick=()=>setFilterDisclosure($('mobileTools').getAttribute('aria-expanded')!=='true');$('mobileAdd').onclick=()=>{closeMobileMenu();openEditor();};$('mobileMore').onclick=()=>{const open=$('workspaceNav').classList.toggle('mobile-open');$('mobileMore').setAttribute('aria-expanded',String(open));if(open){positionMobileMenu();$('transferNav').focus({preventScroll:true});}};
 $('workspaceNav').addEventListener('keydown',e=>{if(e.key==='Escape'&&phoneLayout.matches){closeMobileMenu();$('mobileMore').focus();}});
 document.addEventListener('pointerdown',e=>{if(phoneLayout.matches&&$('workspaceNav').classList.contains('mobile-open')&&!$('workspaceNav').contains(e.target)&&!$('mobileMore').contains(e.target))closeMobileMenu();});
 $('toggleFilters').onclick=()=>setFilterDisclosure($('toggleFilters').getAttribute('aria-expanded')!=='true');
@@ -445,19 +446,21 @@ $('openTextIntakeFromEditor').onclick=()=>{
  const g=session;$('taskDialog').close();requestAnimationFrame(()=>{if(g===session&&!$('taskDialog').open)textIntake.open();});
 };
 
-$('demo').onclick=()=>enter('demo');
-$('logout').onclick=async()=>{if(mode==='demo'){clearSession();status('デモ終了');gate(configured?'Googleでログインするか端末内デモを開いてください。':'未接続：独立Firebaseプロジェクトの設定が必要です。');return;}try{const g=session,currentStore=store;const latest=await currentStore.read();if(g!==session)return;if(Object.keys(latest.pending).length||Object.keys(latest.categoryPending??{}).length){notify('未送信または競合中のデータがあります。解消してからログアウトしてください。');return;}sync?.stop();await api.logout();api.clearOwner?.();clearSession();status('ログアウト済み');}catch(e){notify('ログアウトエラー: '+e.message);}};
+// The public sign-in screen has no demo route; local QA keeps an isolated demo store.
+const localDemo=['localhost','127.0.0.1','[::1]'].includes(location.hostname);
+$('demo').hidden=!localDemo;$('demo').disabled=!localDemo;if(localDemo)$('demo').onclick=()=>enter('demo');
+$('logout').onclick=async()=>{if(mode==='demo'){clearSession();status('デモ終了');gate(configured?'':'未接続：独立Firebaseプロジェクトの設定が必要です。');return;}try{const g=session,currentStore=store;const latest=await currentStore.read();if(g!==session)return;if(Object.keys(latest.pending).length||Object.keys(latest.categoryPending??{}).length){notify('未送信または競合中のデータがあります。解消してからログアウトしてください。');return;}sync?.stop();await api.logout();api.clearOwner?.();clearSession();gate('');status('ログアウト済み');}catch(e){notify('ログアウトエラー: '+e.message);}};
 const configured=['apiKey','authDomain','databaseURL','projectId','appId'].every(k=>typeof firebaseConfig[k]==='string'&&firebaseConfig[k]);
 function isOwner(user){return cloudModule?.isAllowedOwner(user,api?.ownerUid)===true;}
 function passReady(){return mode==='cloud'&&!!store&&isOwner(api?.auth?.currentUser)&&api?.capabilities?.passSchema===true;}
 function ledgerAuth(){return {isAuthorized:()=>mode==='cloud'&&!!store&&isOwner(api?.auth?.currentUser),sessionKey:()=>session,canSync:()=>document.visibilityState==='visible'&&navigator.onLine&&isOwner(api?.auth?.currentUser)};}
 (async()=>{
  if(!configured){gate('未接続：独立Firebaseプロジェクトの設定が必要です。');status('未設定');return;}
- try{cloudModule=await import('./firebase.js');api=await cloudModule.connectFirebase(firebaseConfig,'',{accessMode:'sentinel'});$('login').disabled=false;gate('本人のGoogleアカウントでログインしてください。');status('ログイン待ち');
+ try{cloudModule=await import('./firebase.js');api=await cloudModule.connectFirebase(firebaseConfig,'',{accessMode:'sentinel'});$('login').disabled=false;gate('');status('ログイン待ち');
  api.onAccessRevoked=()=>{if(mode==='cloud')clearSession();gate('本人アクセス権を確認できません。認証を確認してください。');status('同期停止');};
  api.observe(async user=>{
    const check=++authCheck;
-   if(!user){api.clearOwner?.();if(mode==='cloud'){clearSession();gate('本人のGoogleアカウントでログインしてください。');status('ログアウト済み');}return;}
+   if(!user){api.clearOwner?.();if(mode==='cloud'){clearSession();gate('');status('ログアウト済み');}return;}
    if(!cloudModule.isGoogleUser(user)){api.clearOwner?.();if(mode==='cloud')clearSession();gate('許可されたGoogleアカウントではありません。');await api.logout().catch(()=>{});return;}
    if(mode==='cloud'&&isOwner(user))return;
    if(mode==='demo')return;
